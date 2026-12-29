@@ -195,6 +195,29 @@ bool SaveHealingMana(Player* bot, CastSpellAction* cast)
     return false;
 }
 
+// Both mage orbs travel up to 100 yards along the caster's facing.
+// They can miss the intended victim and acquire a fresh pack behind it.
+bool CanLaunchOrb(Player* bot, Unit* target)
+{
+    if (!target || !bot->IsInCombatWith(target) || !bot->HasInLine(target, 0.0f, 8.0f))
+        return false;
+
+    std::vector<Creature*> nearby;
+    bot->GetCreatureListWithEntryInGrid(nearby, 0, 110.0f);
+    for (Creature* enemy : nearby)
+    {
+        if (!enemy->IsAlive() || std::abs(enemy->GetPositionZ() - bot->GetPositionZ()) > 12.0f ||
+            !bot->HasInLine(enemy, enemy->GetCombatReach(), 10.0f))
+            continue;
+
+        if ((!enemy->IsInCombat() || enemy->HasBreakableByDamageCrowdControlAura() || enemy->IsPolymorphed() ||
+            enemy->HasAura(51514)) && bot->IsValidAttackTarget(enemy))
+            return false;
+    }
+
+    return true;
+}
+
 class EncounterMultiplier : public Multiplier
 {
 public:
@@ -222,6 +245,9 @@ public:
                     return 0.0f;
 
         std::string const name = action->getName();
+        if ((name == "flame orb" || name == "frostfire orb") && !CanLaunchOrb(bot, AI_VALUE(Unit*, "current target")))
+            return 0.0f;
+
         // A generic Polymorph on a different add would release the one
         // the encounter explicitly assigned (e.g. the Malignant Trogg).
         if (tactic.response != Response::None && name == "polymorph")
