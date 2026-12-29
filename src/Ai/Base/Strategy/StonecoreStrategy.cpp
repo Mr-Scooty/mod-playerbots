@@ -58,17 +58,31 @@ enum StonecoreSpells
     Flay             = 79922
 };
 
+// Keep retreats in the open space on the Azil side, away from any packs
+// the party bypassed on the way to Ozruk.
+Position const OzrukRoom = { 1496.0f, 1068.0f, 217.3f };
+
+Tactic RetreatFromOzruk(Player* bot, Creature* boss, float distance)
+{
+    std::vector<Hazard> hazards = { { boss->GetPosition(), distance } };
+    if (Tactic retreat = Avoid(bot, hazards, &OzrukRoom, 19.0f); retreat.response != Response::None)
+        return retreat;
+
+    return Avoid(bot, hazards);
+}
+
 Tactic HandleOzruk(PlayerbotAI* ai, Creature* boss)
 {
     Player* bot = ai->GetBot();
-    // Melee need a head start to get beyond 15 yards before the cast lands.
+    // If the tank runs too early Ozruk follows and moves the centre of
+    // Shatter. Give the other melee a head start while he is still chasing.
     Aura* shield = boss->GetAura(SpikeShield);
-    if (Casting(boss) == Shatter || (shield && shield->GetDuration() <= 1200))
+    if (Casting(boss) == Shatter || (shield && shield->GetDuration() <= (boss->GetVictim() == bot ? 300 : 1200)))
     {
         if (bot->GetExactDist2d(boss) >= 17.0f)
             return Tactic::Hold();
 
-        return Avoid(bot, { { boss->GetPosition(), 17.0f } });
+        return RetreatFromOzruk(bot, boss, 17.0f);
     }
 
     if (Casting(boss) == GroundSlam)
@@ -76,8 +90,12 @@ Tactic HandleOzruk(PlayerbotAI* ai, Creature* boss)
         if (!boss->HasInArc(float(M_PI), bot) || bot->GetExactDist2d(boss) >= 11.0f)
             return Tactic::Hold();
 
-        return Avoid(bot, { { boss->GetPosition(), 11.0f } });
+        return RetreatFromOzruk(bot, boss, 11.0f);
     }
+
+    if (boss->GetVictim() == bot && boss->GetExactDist2d(OzrukRoom) > 10.0f &&
+        bot->GetExactDist2d(OzrukRoom) > 4.0f)
+        return PositionAt(bot, OzrukRoom);
 
     return DispelBossAura(ai, boss, { Bulwark, Enrage });
 }
