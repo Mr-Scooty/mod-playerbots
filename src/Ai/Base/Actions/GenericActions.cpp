@@ -126,8 +126,9 @@ bool PetAttackAction::Execute(Event /*event*/)
     if (!pet)
         return false;
 
-    // Do not attack if the pet's stance is set to "passive".
-    if (pet->GetReactState() == REACT_PASSIVE)
+    // Temporary guardians such as Shadowfiend have no pet commands.
+    CharmInfo* charm = pet->GetCharmInfo();
+    if (!charm || pet->GetReactState() == REACT_PASSIVE)
         return false;
 
     Unit* target = AI_VALUE(Unit*, "current target");
@@ -145,11 +146,11 @@ bool PetAttackAction::Execute(Event /*event*/)
     pet->AttackStop();
     pet->SetTarget(target->GetGUID());
 
-    pet->GetCharmInfo()->SetIsCommandAttack(true);
-    pet->GetCharmInfo()->SetIsAtStay(false);
-    pet->GetCharmInfo()->SetIsFollowing(false);
-    pet->GetCharmInfo()->SetIsCommandFollow(false);
-    pet->GetCharmInfo()->SetIsReturning(false);
+    charm->SetIsCommandAttack(true);
+    charm->SetIsAtStay(false);
+    charm->SetIsFollowing(false);
+    charm->SetIsCommandFollow(false);
+    charm->SetIsReturning(false);
 
     pet->ToCreature()->AI()->AttackStart(target);
     return true;

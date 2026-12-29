@@ -56,7 +56,7 @@ bool HasPetTrigger::IsActive()
 bool PetAttackTrigger::IsActive()
 {
     Guardian* pet = bot->GetGuardianPet();
-    if (!pet)
+    if (!pet || !pet->GetCharmInfo())
         return false;
 
     Unit* target = AI_VALUE(Unit*, "current target");
