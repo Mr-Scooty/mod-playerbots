@@ -6,6 +6,7 @@
 
 #include "CataclysmDungeonStrategy.h"
 
+#include "AllSpellScript.h"
 #include "Creature.h"
 #include "GameObject.h"
 #include "Group.h"
@@ -15,6 +16,7 @@
 #include "Player.h"
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
+#include "Spell.h"
 #include "SpellAuras.h"
 #include "Transport.h"
 #include "WorldSession.h"
@@ -39,6 +41,7 @@ enum HallsSpells
     ShieldOfLight       = 74938,
     ReverberatingHymn   = 75322,
     DivineReckoning     = 75592,
+    EarthSpikeWarning   = 94974,
     VeilOfSky           = 74133,
     VeilOfSkyTwo        = 74372,
     VeilOfSkyThree      = 74373,
@@ -89,6 +92,29 @@ Tactic HandleReckoning(PlayerbotAI* ai, std::vector<Hazard>& hazards)
     return {};
 }
 
+Tactic HandleSwarm(PlayerbotAI* ai, uint32 nearby, Player* ally)
+{
+    Player* bot = ai->GetBot();
+    if (IsTank(bot))
+    {
+        if (ally)
+        {
+            if (Tactic protect = CastAvailable(ai, ally, { 31789 }); protect.response != Response::None)
+                return protect;
+            if (nearby >= 3)
+                if (Tactic taunt = CastAvailable(ai, bot, { 1161, 5209 }); taunt.response != Response::None)
+                    return taunt;
+        }
+        if (nearby >= 2)
+            return CastAvailable(ai, bot, { 6343, 77758, 779, 48721, 26573, 2812 });
+        return {};
+    }
+
+    if (nearby >= 3)
+        return CastAvailable(ai, bot, { 51723, 1449, 48721, 2812 });
+    return {};
+}
+
 Tactic FightVipers(PlayerbotAI* ai)
 {
     Player* bot = ai->GetBot();
@@ -119,24 +145,9 @@ Tactic FightVipers(PlayerbotAI* ai)
     if (!target)
         return {};
 
-    if (IsTank(bot))
-    {
-        if (ally)
-        {
-            if (Tactic protect = CastAvailable(ai, ally, { 31789 }); protect.response != Response::None)
-                return protect;
-            if (nearby >= 3)
-                if (Tactic taunt = CastAvailable(ai, bot, { 1161, 5209 }); taunt.response != Response::None)
-                    return taunt;
-        }
-        if (nearby >= 2)
-            return CastAvailable(ai, bot, { 6343, 77758, 779, 48721, 26573, 2812 });
-        return {};
-    }
+    if (Tactic control = HandleSwarm(ai, nearby, ally); control.response != Response::None || IsTank(bot))
+        return control;
 
-    if (nearby >= 3)
-        if (Tactic aoe = CastAvailable(ai, bot, { 51723, 1449, 48721, 2812 }); aoe.response != Response::None)
-            return aoe;
     return Tactic::Focus(target);
 }
 
@@ -341,21 +352,71 @@ Creature* FindObjective(Player* bot, uint32 entry, float range)
     return result;
 }
 
-Tactic Earthrager(Player* bot, Creature* boss)
+// Earth Spike is a delayed missile aimed at a fixed location. There is
+// no creature or aura to query between the warning and the impact.
+class PtahSpellScript : public AllSpellScript
 {
-    if (!boss->HasAura(75519)) // Earthstorm
-        return {};
+public:
+    PtahSpellScript() : AllSpellScript("playerbots_ptah") { }
 
+    void OnSpellCast(Spell* spell, WorldObject* caster, SpellInfo const* info, bool /*skipCheck*/) override
+    {
+        if (info->Id != EarthSpikeWarning || caster->GetMapId() != 644 || caster->GetMap()->IsHeroic() ||
+            caster->GetEntry() != 39428 || !spell->m_targets.HasDst())
+            return;
+
+        std::vector<Player*> players;
+        caster->GetPlayerListInGrid(players, 100.0f);
+        for (Player* player : players)
+            if (PlayerbotAI* ai = GET_PLAYERBOT_AI(player))
+                if (auto* trigger = dynamic_cast<EncounterTrigger*>(ai->GetAiObjectContext()->GetTrigger("cataclysm encounter")))
+                    trigger->WarnOfGroundImpact(caster->GetGUID(), *spell->m_targets.GetDstPos(), Milliseconds(spell->GetDelayMoment() + 300));
+    }
+};
+
+Tactic Earthrager(PlayerbotAI* ai, Creature* boss)
+{
+    Player* bot = ai->GetBot();
     std::vector<Hazard> hazards;
-    AddHazards(bot, hazards, 40503, 7.0f); // Quicksand
-    if (Tactic avoid = Avoid(bot, hazards); avoid.response == Response::Move)
+    if (auto* trigger = dynamic_cast<EncounterTrigger*>(ai->GetAiObjectContext()->GetTrigger("cataclysm encounter")))
+        if (Position const* spike = trigger->PendingGroundImpact(boss->GetGUID()))
+            hazards.push_back({ *spike, 5.5f });
+
+    bool dispersed = boss->HasAura(75519); // Earthstorm
+    if (dispersed)
+        AddHazards(bot, hazards, 40503, 8.5f); // Quicksand
+    else if (!IsTank(bot) && (IsHealer(bot) || PlayerbotAI::IsRanged(bot)))
+        hazards.push_back({ boss->GetPosition(), 15.0f }); // Raging Smash can cleave two more targets.
+
+    Tactic avoid = Avoid(bot, hazards);
+    if (avoid.response == Response::Move || IsHealer(bot))
         return avoid;
 
-    if (!IsHealer(bot))
-        for (uint32 entry : { 40450, 40458 }) // Dustbone Horror, Jeweled Scarab
-            if (Creature* add = FindEnemy(bot, entry, 80.0f))
-                return Tactic::Focus(add);
-    return {};
+    // After the scarabs die the usual assist target can still be empty.
+    if (!dispersed)
+        return bot->IsValidAttackTarget(boss) ? Tactic::Focus(boss) : avoid;
+
+    std::vector<Creature*> swarm;
+    bot->GetCreatureListWithEntryInGrid(swarm, 40458, 8.0f); // Jeweled Scarab
+    bot->GetCreatureListWithEntryInGrid(swarm, 40450, 8.0f); // Dustbone Horror
+    Player* ally = nullptr;
+    uint32 nearby = 0;
+    for (Creature* add : swarm)
+        if (add->IsAlive() && add->IsInCombat() && bot->IsValidAttackTarget(add) && bot->GetExactDist(add) < 8.0f)
+        {
+            ++nearby;
+            if (Unit* victim = add->GetVictim(); victim && victim != bot)
+                if (Player* player = victim->ToPlayer(); player && player->GetGroup() == bot->GetGroup())
+                    ally = player;
+        }
+
+    if (Tactic control = HandleSwarm(ai, nearby, ally); control.response != Response::None)
+        return control;
+
+    for (uint32 entry : { 40450, 40458 })
+        if (Creature* add = FindEnemy(bot, entry, 80.0f))
+            return Tactic::Focus(add);
+    return avoid;
 }
 
 Tactic ConstructOfMagic(PlayerbotAI* ai, Creature* boss)
@@ -418,7 +479,9 @@ Tactic ConstructOfDestruction(PlayerbotAI* ai)
 {
     Player* bot = ai->GetBot();
     std::vector<Hazard> hazards;
-    AddHazards(bot, hazards, 41041, 5.0f); // Chaos Blast
+    // Chaos Blast hits 12 yards around its ground target. The burn
+    // left behind has a smaller, 10-yard radius.
+    AddHazards(bot, hazards, 41041, 13.5f);
     AddHazards(bot, hazards, 41168, 3.5f); // Reign of Chaos
     AddHazards(bot, hazards, 41126, 4.0f); // Chaos Seed
     Tactic avoid = Avoid(bot, hazards);
@@ -630,7 +693,7 @@ Tactic HallsOfOrigination(PlayerbotAI* ai)
 
     if (instance->GetBossState(Ptah) == IN_PROGRESS)
         if (Creature* boss = instance->GetCreature(Ptah))
-            return Earthrager(bot, boss);
+            return Earthrager(ai, boss);
 
     if (instance->GetBossState(Anraphet) == IN_PROGRESS)
     {
@@ -656,4 +719,9 @@ Tactic HallsOfOrigination(PlayerbotAI* ai)
 
     return bot->IsInCombat() ? VaultAndGuards(ai) : FollowOntoLift(ai);
 }
+}
+
+void AddCataclysmDungeonBotScripts()
+{
+    new CataclysmDungeons::PtahSpellScript();
 }

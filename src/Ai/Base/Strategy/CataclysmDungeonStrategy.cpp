@@ -7,6 +7,7 @@
 
 #include "CheckMountStateAction.h"
 #include "GameObject.h"
+#include "GameTime.h"
 #include "GenericSpellActions.h"
 #include "Group.h"
 #include "LFG.h"
@@ -443,6 +444,18 @@ Tactic StepAside(Player* bot, Creature* source, float arc, float range, std::vec
         }
 
     return {};
+}
+
+void EncounterTrigger::WarnOfGroundImpact(ObjectGuid caster, Position const& dest, Milliseconds delay)
+{
+    _impactCaster = caster;
+    _impact = dest;
+    _impactTime = GameTime::GetGameTimeSteadyPoint() + delay;
+}
+
+Position const* EncounterTrigger::PendingGroundImpact(ObjectGuid caster) const
+{
+    return caster == _impactCaster && GameTime::GetGameTimeSteadyPoint() < _impactTime ? &_impact : nullptr;
 }
 
 bool EncounterTrigger::IsActive()

@@ -7,6 +7,7 @@
 
 #include "AttackAction.h"
 #include "Strategy.h"
+#include <chrono>
 #include <initializer_list>
 
 class CataclysmDungeonStrategy : public Strategy
@@ -91,9 +92,14 @@ public:
     explicit EncounterTrigger(PlayerbotAI* ai) : Trigger(ai, "cataclysm encounter") {}
     bool IsActive() override;
     Tactic const& GetTactic() const { return _tactic; }
+    void WarnOfGroundImpact(ObjectGuid caster, Position const& dest, Milliseconds delay);
+    Position const* PendingGroundImpact(ObjectGuid caster) const;
 
 private:
     Tactic _tactic;
+    ObjectGuid _impactCaster;
+    Position _impact;
+    std::chrono::steady_clock::time_point _impactTime;
 };
 
 class EncounterAction : public AttackAction
