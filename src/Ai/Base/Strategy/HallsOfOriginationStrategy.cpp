@@ -440,6 +440,10 @@ Tactic ConstructOfMagic(PlayerbotAI* ai, Creature* boss)
         if (!IsTank(bot))
             if (Creature* familiar = FindEnemy(bot, 39795, 45.0f))
                 return Tactic::Focus(familiar);
+
+        // She clears the party's target at each split.
+        if (bot->IsValidAttackTarget(boss))
+            return Tactic::Focus(boss);
     }
 
     return {};
@@ -524,9 +528,18 @@ Tactic ConstructOfSun(PlayerbotAI* ai, Creature* boss)
     if (boss->FindNearestCreature(40835, 100.0f))
         AddHazards(bot, hazards, 40927, 14.0f);
 
-    Tactic avoid = Avoid(bot, hazards);
-    if (avoid.response == Response::None && spell == 76352 && !IsHealer(bot)) // Blessing of the Sun
-        return Tactic::Focus(boss);
+    // The stairs behind Rajh lead up to a platform his chase cannot reach.
+    // Dodge into the room, even if the nearer exit is up those stairs.
+    static Position const center = { -318.59f, 192.86f, 343.94f };
+    Tactic avoid = Avoid(bot, hazards, &center, 42.0f, 2.0f);
+    if (avoid.response == Response::None && spell == 76352) // Blessing of the Sun
+    {
+        if (Tactic haste = PartyHaste(ai); haste.response != Response::None)
+            return haste;
+        if (!IsHealer(bot))
+            return Tactic::Focus(boss);
+    }
+
     return avoid;
 }
 
