@@ -143,7 +143,10 @@ Tactic Cyclones(Player* bot, Creature* boss)
 
 Tactic FaceWind(Player* bot, Creature* boss)
 {
-    bool tank = IsTank(bot);
+    // A healer or ranged attacker can take threat during a wind change.
+    // Moving upwind at casting range would lead the dragon off the platform.
+    bool targeted = boss->GetVictim() == bot;
+    bool stayClose = targeted || IsTank(bot);
     if (Casting(boss) == ChillingBreath)
     {
         // Step out of the aimed 120 degree cone, even on the upwind side.
@@ -151,11 +154,11 @@ Tactic FaceWind(Player* bot, Creature* boss)
             return Tactic::Hold();
 
         float side = std::sin(boss->GetRelativeAngle(bot)) >= 0.0f ? 1.0f : -1.0f;
-        return PositionAt(bot, RadialPosition(boss, boss->GetOrientation() + side * 1.4f, tank ? 3.0f : 7.0f, WindCenter.GetPositionZ()));
+        return PositionAt(bot, RadialPosition(boss, boss->GetOrientation() + side * 1.4f, stayClose ? 3.0f : 7.0f, WindCenter.GetPositionZ()));
     }
 
     // Lead the dragon back across the middle before choosing a wind side.
-    if (tank && boss->GetVictim() == bot && boss->GetExactDist2d(WindCenter) > 5.0f)
+    if (targeted && boss->GetExactDist2d(WindCenter) > 5.0f)
     {
         float angle = boss->GetAngle(WindCenter);
         return PositionAt(bot, { WindCenter.GetPositionX() + 10.0f * std::cos(angle),
@@ -168,7 +171,7 @@ Tactic FaceWind(Player* bot, Creature* boss)
 
     // Keep a stable spread for Chilling Breath across changes in wind.
     float angle = WindCenter.GetAngle(current);
-    if (!tank)
+    if (!stayClose)
     {
         uint8 slot = 0;
         for (Group::MemberSlot const& member : bot->GetGroup()->GetMemberSlots())
@@ -182,12 +185,12 @@ Tactic FaceWind(Player* bot, Creature* boss)
 
     // Altairus hovers ten yards above the floor. A tank standing at the
     // outer edge of melee reach would pull him round with each wind shift.
-    float distance = tank ? 3.0f : (PlayerbotAI::IsRanged(bot) ? 17.0f : 9.0f);
+    float distance = stayClose ? 3.0f : (PlayerbotAI::IsRanged(bot) ? 17.0f : 9.0f);
     Position position = RadialPosition(boss, angle, distance, WindCenter.GetPositionZ());
     if (position.GetExactDist2d(WindCenter) > 32.0f)
         position = RadialPosition(boss, angle, 6.0f, WindCenter.GetPositionZ());
 
-    return PositionAt(bot, position, tank ? 0.9f : 2.0f);
+    return PositionAt(bot, position, stayClose ? 0.9f : 2.0f);
 }
 
 Tactic Shelter(Player* bot, Creature* boss)
