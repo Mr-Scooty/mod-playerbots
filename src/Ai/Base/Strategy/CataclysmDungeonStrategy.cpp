@@ -10,6 +10,7 @@
 #include "GameTime.h"
 #include "GenericSpellActions.h"
 #include "Group.h"
+#include "InstanceScript.h"
 #include "LFG.h"
 #include "Map.h"
 #include "MotionMaster.h"
@@ -66,6 +67,49 @@ DungeonHandler GetDungeonHandler(Player* bot)
     }
 }
 
+Tactic MaintainParty(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    bool druid = bot->getClass() == CLASS_DRUID;
+    if (!druid && bot->getClass() != CLASS_PALADIN)
+        return {};
+
+    Player* tank = nullptr;
+    Player* lowest = nullptr;
+    for (Group::MemberSlot const& member : bot->GetGroup()->GetMemberSlots())
+    {
+        Player* player = bot->GetMap()->GetPlayer(member.guid);
+        if (!player || !player->IsAlive() || !bot->IsWithinDistInMap(player, 40.0f))
+            continue;
+        if (IsTank(player))
+            tank = player;
+        if (!lowest || player->GetHealthPct() < lowest->GetHealthPct())
+            lowest = player;
+    }
+
+    // Let the normal emergency priorities take over on a critical wound.
+    if (!lowest || lowest->HealthBelowPct(45))
+        return {};
+
+    if (druid)
+        return tank && !tank->getAttackers().empty() ? MaintainLifebloom(ai, tank) : Tactic{};
+
+    // Holy Light also transfers its entire heal to the Beacon. Use
+    // Holy Shock or a full Word of Glory first when they are available.
+    if (tank && !tank->HasAura(53563, bot->GetGUID()))
+        if (Tactic beacon = CastAvailable(ai, tank, { 53563 }); beacon.response != Response::None)
+            return beacon;
+    if (lowest->HealthBelowPct(83))
+    {
+        if (bot->GetPower(POWER_HOLY_POWER) >= 3)
+            if (Tactic glory = CastAvailable(ai, lowest, { 85673 }); glory.response != Response::None)
+                return glory;
+        return CastAvailable(ai, lowest, { 20473, 635 });
+    }
+
+    return {};
+}
+
 Tactic ChooseTactic(PlayerbotAI* ai)
 {
     Player* bot = ai->GetBot();
@@ -95,7 +139,26 @@ Tactic ChooseTactic(PlayerbotAI* ai)
                 return prepare;
     }
 
-    return handler(ai);
+    Tactic tactic = handler(ai);
+    if (tactic.response != Response::None || !bot->IsInCombat())
+        return tactic;
+
+    if (IsHealer(bot))
+        return sPlayerbotAIConfig.autoSaveMana ? MaintainParty(ai) : Tactic{};
+
+    // Combat can begin while the group is buffing or following. Until the
+    // attack action runs, even a bot swinging at the boss can keep using
+    // its out-of-combat rotation. Never initiate an encounter from here.
+    if (ai->GetState() == BOT_STATE_NON_COMBAT && !bot->GetVehicle())
+        if (InstanceScript* instance = bot->GetInstanceScript())
+            for (uint32 slot = 0; slot < instance->GetEncounterCount(); ++slot)
+                if (instance->GetBossState(slot) == IN_PROGRESS)
+                    if (Creature* boss = instance->GetCreature(slot))
+                        if (bot->IsInCombatWith(boss) && bot->IsValidAttackTarget(boss) &&
+                            bot->IsWithinDistInMap(boss, 60.0f) && bot->IsWithinLOSInMap(boss))
+                            return Tactic::Focus(boss);
+
+    return {};
 }
 
 // A priest can spend half a mana bar shielding the entire group after
@@ -104,6 +167,14 @@ Tactic ChooseTactic(PlayerbotAI* ai)
 bool SaveHealingMana(Player* bot, CastSpellAction* cast)
 {
     std::string const spell = cast->getSpell();
+    if ((spell == "shadow word: pain" || spell == "mind blast" || spell == "moonfire") &&
+        bot->GetPower(POWER_MANA) < bot->GetMaxPower(POWER_MANA) * 0.6f)
+        return true;
+
+    if (spell == "flash of light" && bot->HasSpell(635))
+        if (Unit* target = cast->GetTarget())
+            return target->HealthAbovePct(50);
+
     if (spell == "wild growth")
     {
         uint8 wounded = 0;
@@ -145,13 +216,17 @@ public:
              (bot->GetVehicle() || bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE)))
             return 0.0f;
 
-        if (sPlayerbotAIConfig.autoSaveMana && (bot->getClass() == CLASS_PRIEST || bot->getClass() == CLASS_DRUID) &&
-            bot->IsInCombat() && bot->GetGroup() && IsHealer(bot))
+        if (sPlayerbotAIConfig.autoSaveMana && bot->IsInCombat() && bot->GetGroup() && IsHealer(bot))
             if (auto* cast = dynamic_cast<CastSpellAction*>(action))
                 if (SaveHealingMana(bot, cast))
                     return 0.0f;
 
         std::string const name = action->getName();
+        // A generic Polymorph on a different add would release the one
+        // the encounter explicitly assigned (e.g. the Malignant Trogg).
+        if (tactic.response != Response::None && name == "polymorph")
+            return 0.0f;
+
         if (tactic.response == Response::Focus && (name == "dps assist" || name == "tank assist"))
             return 0.0f;
 
@@ -178,6 +253,18 @@ bool ShouldInterruptCast(PlayerbotAI* ai)
     if (!ai->GetBot()->GetMap()->IsDungeon() || !ai->HasStrategy("cataclysm dungeons", BOT_STATE_COMBAT) ||
         ai->HasStrategy("stay", BOT_STATE_COMBAT) || !ai->CanMove())
         return false;
+
+    // Hymn of Hope locks the priest out of healing for up to eight seconds.
+    // End the channel early when a tank needs the mana already restored.
+    Player* bot = ai->GetBot();
+    if (bot->getClass() == CLASS_PRIEST && bot->GetGroup() && IsHealer(bot) && GetDungeonHandler(bot) &&
+        bot->GetPower(POWER_MANA) > bot->GetMaxPower(POWER_MANA) / 10)
+        if (Spell* spell = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
+            if (spell->GetSpellInfo()->Id == 64901)
+                for (Group::MemberSlot const& member : bot->GetGroup()->GetMemberSlots())
+                    if (Player* ally = bot->GetMap()->GetPlayer(member.guid))
+                        if (ally->IsAlive() && IsTank(ally) && ally->HealthBelowPct(55) && bot->IsWithinDistInMap(ally, 40.0f))
+                            return true;
 
     // A cast can last longer than the warning for a cone or a ground effect.
     // Never cancel it for routine positioning, target switches or dispels.
@@ -270,6 +357,39 @@ Tactic CastAvailable(PlayerbotAI* ai, Unit* target, std::initializer_list<uint32
     }
 
     return {};
+}
+
+Tactic MaintainLifebloom(PlayerbotAI* ai, Player* tank)
+{
+    Aura const* bloom = tank->GetAura(33763, ai->GetBot()->GetGUID());
+    if (!bloom || bloom->GetStackAmount() < 3 || bloom->GetDuration() < 3000)
+        return CastAvailable(ai, tank, { 33763 });
+
+    return {};
+}
+
+Tactic PartyHaste(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    if (bot->HasAura(57723) || bot->HasAura(57724) || bot->HasAura(80354) || bot->HasAura(95809))
+        return {};
+
+    return CastAvailable(ai, bot, { 2825, 32182, 80353 }); // Bloodlust, Heroism, Time Warp
+}
+
+Tactic TankCooldown(PlayerbotAI* ai, bool major)
+{
+    Player* bot = ai->GetBot();
+    // Stagger personal cooldowns and the healer's damage reductions.
+    if (bot->HasAura(871) || bot->HasAura(2565) || bot->HasAura(498) || bot->HasAura(86659) ||
+        bot->HasAura(48792) || bot->HasAura(55233) || bot->HasAura(22812) || bot->HasAura(61336) ||
+        bot->HasAura(33206) || bot->HasAura(47788))
+        return {};
+
+    if (major)
+        return CastAvailable(ai, bot, { 871, 86659, 48792, 61336, 2565, 498, 55233, 22812 });
+
+    return CastAvailable(ai, bot, { 2565, 498, 55233, 22812 });
 }
 
 Tactic DispelAlly(PlayerbotAI* ai, Player* target)
