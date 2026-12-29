@@ -73,9 +73,29 @@ Tactic ChooseTactic(PlayerbotAI* ai)
         (bot->GetVehicle() && bot->GetMapId() != 755 && bot->GetMapId() != 670))
         return {};
 
-    if (DungeonHandler handler = GetDungeonHandler(bot))
-        return handler(ai);
-    return {};
+    DungeonHandler handler = GetDungeonHandler(bot);
+    if (!handler)
+        return {};
+
+    // A tank can take several swings before the pull changes the active
+    // strategy. Prepare for the first hit while the party is still forming.
+    if (!bot->IsInCombat() && !bot->IsMounted() && !bot->GetVehicle() && !bot->IsInFlight() && IsTank(bot))
+    {
+        uint32 stance = 0;
+        switch (bot->getClass())
+        {
+            case CLASS_WARRIOR:      stance = 71;    break; // Defensive Stance
+            case CLASS_DRUID:        stance = 5487;  break; // Bear Form
+            case CLASS_PALADIN:      stance = 25780; break; // Righteous Fury
+            case CLASS_DEATH_KNIGHT: stance = 48263; break; // Blood Presence
+            default: break;
+        }
+        if (stance && !bot->HasAura(stance))
+            if (Tactic prepare = CastAvailable(ai, bot, { stance }); prepare.response != Response::None)
+                return prepare;
+    }
+
+    return handler(ai);
 }
 
 // A priest can spend half a mana bar shielding the entire group after
