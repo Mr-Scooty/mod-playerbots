@@ -14,6 +14,7 @@
 #include "MotionMaster.h"
 #include "MovementTypedefs.h"
 #include "PlayerbotAI.h"
+#include "PlayerbotAIConfig.h"
 #include "Playerbots.h"
 #include "Spell.h"
 #include "SpellAuras.h"
@@ -39,28 +40,67 @@ bool MovingToSafety(Player* bot, AiObjectContext* context)
            AI_VALUE(LastMovement&, "last movement").priority == MovementPriority::MOVEMENT_FORCED;
 }
 
-Tactic ChooseTactic(PlayerbotAI* ai)
+using DungeonHandler = Tactic (*)(PlayerbotAI*);
+
+DungeonHandler GetDungeonHandler(Player* bot)
 {
-    Player* bot = ai->GetBot();
-    if (!bot->IsAlive() || !bot->IsInWorld() || !bot->GetGroup() || !bot->FindMap() ||
-        bot->GetMap()->IsHeroic() || bot->IsBeingTeleported() || (bot->GetVehicle() && bot->GetMapId() != 755 && bot->GetMapId() != 670))
-        return {};
+    // A manually selected strategy can outlive the instance.
+    if (!bot->FindMap() || bot->GetMap()->IsHeroic())
+        return nullptr;
 
     switch (bot->GetMapId())
     {
         case 644:
-            return HallsOfOrigination(ai);
+            return HallsOfOrigination;
         case 657:
-            return VortexPinnacle(ai);
+            return VortexPinnacle;
         case 670:
-            return GrimBatol(ai);
+            return GrimBatol;
         case 725:
-            return Stonecore(ai);
+            return Stonecore;
         case 755:
-            return LostCityOfTheTolvir(ai);
+            return LostCityOfTheTolvir;
         default:
-            return {};
+            return nullptr;
     }
+}
+
+Tactic ChooseTactic(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    if (!bot->IsAlive() || !bot->IsInWorld() || !bot->GetGroup() || bot->IsBeingTeleported() ||
+        (bot->GetVehicle() && bot->GetMapId() != 755 && bot->GetMapId() != 670))
+        return {};
+
+    if (DungeonHandler handler = GetDungeonHandler(bot))
+        return handler(ai);
+    return {};
+}
+
+// A priest can spend half a mana bar shielding the entire group after
+// incidental damage. In a five-player fight the raid-wide HoT rotation
+// has the same problem. Leave those casts for actual incoming damage.
+bool SaveHealingMana(Player* bot, CastSpellAction* cast)
+{
+    std::string const spell = cast->getSpell();
+    if (spell == "wild growth")
+    {
+        uint8 wounded = 0;
+        for (Group::MemberSlot const& member : bot->GetGroup()->GetMemberSlots())
+            if (Player* ally = bot->GetMap()->GetPlayer(member.guid))
+                if (ally->IsAlive() && ally->HealthBelowPct(90) && bot->IsWithinDistInMap(ally, 40.0f))
+                    if (++wounded >= 2)
+                        return false;
+        return true;
+    }
+
+    if (spell == "rejuvenation" || spell == "renew" || spell == "power word: shield" || spell == "prayer of mending")
+        if (Unit* target = cast->GetTarget())
+            if (Player* player = target->ToPlayer())
+                return !IsTank(player) && player->getAttackers().empty() && player->HealthAbovePct(70) &&
+                       !player->HasAuraType(SPELL_AURA_PERIODIC_DAMAGE);
+
+    return false;
 }
 
 class EncounterMultiplier : public Multiplier
@@ -70,7 +110,7 @@ public:
 
     float GetValue(Action* action) override
     {
-        if (dynamic_cast<EncounterAction*>(action))
+        if (dynamic_cast<EncounterAction*>(action) || !GetDungeonHandler(bot))
             return 1.0f;
 
         auto* trigger = dynamic_cast<EncounterTrigger*>(context->GetTrigger("cataclysm encounter"));
@@ -83,6 +123,12 @@ public:
             (tactic.response == Response::Hold &&
              (bot->GetVehicle() || bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE)))
             return 0.0f;
+
+        if (sPlayerbotAIConfig.autoSaveMana && (bot->getClass() == CLASS_PRIEST || bot->getClass() == CLASS_DRUID) &&
+            bot->IsInCombat() && bot->GetGroup() && IsHealer(bot))
+            if (auto* cast = dynamic_cast<CastSpellAction*>(action))
+                if (SaveHealingMana(bot, cast))
+                    return 0.0f;
 
         std::string const name = action->getName();
         if (tactic.response == Response::Focus && (name == "dps assist" || name == "tank assist"))
