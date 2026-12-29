@@ -405,7 +405,10 @@ bool EncounterTrigger::IsActive()
     switch (_tactic.response)
     {
         case Response::Focus:
-            return bot->GetVictim() == nullptr || bot->GetVictim()->GetGUID() != _tactic.target;
+            // A melee swing can already be in progress before AttackAction
+            // has set the AI target and switched to the combat strategy.
+            return botAI->GetState() != BOT_STATE_COMBAT || !bot->GetVictim() ||
+                   bot->GetVictim()->GetGUID() != _tactic.target || AI_VALUE(Unit*, "current target") != bot->GetVictim();
         case Response::TurnAway:
         case Response::UseObject:
         case Response::Cast:
