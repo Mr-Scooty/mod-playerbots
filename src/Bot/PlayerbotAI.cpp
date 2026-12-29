@@ -1792,6 +1792,7 @@ void PlayerbotAI::ApplyInstanceStrategies(uint32 mapId, bool tellMaster)
             if (bot->FindMap() && !bot->GetMap()->IsHeroic())
                 strategyName = "blackrock caverns";
             break;
+        case 657: // The Vortex Pinnacle
         case 725: // The Stonecore
             if (bot->FindMap() && !bot->GetMap()->IsHeroic())
                 strategyName = "cataclysm dungeons";

@@ -42,6 +42,8 @@ Tactic ChooseTactic(PlayerbotAI* ai)
 
     switch (bot->GetMapId())
     {
+        case 657:
+            return VortexPinnacle(ai);
         case 725:
             return Stonecore(bot);
         default:
@@ -130,6 +132,26 @@ Tactic Tactic::Focus(Unit* target)
     return { Response::Focus, {}, target->GetGUID() };
 }
 
+Tactic Tactic::SpellClick(Creature* npc)
+{
+    return { Response::SpellClick, {}, npc->GetGUID() };
+}
+
+Tactic PositionAt(Player* bot, Position const& dest, float tolerance)
+{
+    if (bot->GetExactDist2d(dest) <= tolerance)
+        return Tactic::Hold();
+
+    float x = dest.GetPositionX();
+    float y = dest.GetPositionY();
+    float z = dest.GetPositionZ();
+    float floor = bot->GetMapHeight(x, y, z + 3.0f, true, 12.0f);
+    if (!std::isfinite(floor) || std::abs(floor - z) > 7.0f || !bot->IsWithinLOS(x, y, floor + 1.0f))
+        return {};
+
+    return Tactic::Move({ x, y, floor });
+}
+
 void AddHazards(Player* bot, std::vector<Hazard>& hazards, uint32 entry, float radius)
 {
     std::vector<Creature*> effects;
@@ -187,6 +209,8 @@ bool EncounterTrigger::IsActive()
     {
         case Response::Focus:
             return bot->GetVictim() == nullptr || bot->GetVictim()->GetGUID() != _tactic.target;
+        case Response::SpellClick:
+            return true;
         case Response::Move:
             if (!botAI->CanMove() || botAI->HasStrategy("stay", BOT_STATE_COMBAT))
             {
@@ -206,6 +230,10 @@ bool EncounterAction::Execute(Event /*event*/)
     {
         case Response::Focus:
             return Attack(botAI->GetUnit(tactic.target));
+        case Response::SpellClick:
+            if (Creature* npc = bot->GetNPCIfCanInteractWith(tactic.target, UNIT_NPC_FLAG_SPELLCLICK))
+                return npc->HandleSpellClick(bot);
+            return false;
         case Response::Move:
         {
             if (MovingToSafety(bot, context) || !botAI->CanMove() || botAI->HasStrategy("stay", BOT_STATE_COMBAT))

@@ -24,7 +24,8 @@ enum class Response
     None,
     Move,
     Hold,
-    Focus
+    Focus,
+    SpellClick
 };
 
 // Trigger checks and action execution can be separated by other AI work.
@@ -38,6 +39,7 @@ struct Tactic
     static Tactic Move(Position const& dest) { return { Response::Move, dest, {} }; }
     static Tactic Hold() { return { Response::Hold, {}, {} }; }
     static Tactic Focus(Unit* target);
+    static Tactic SpellClick(Creature* npc);
 };
 
 struct Hazard
@@ -52,7 +54,9 @@ uint32 Casting(Unit* unit);
 Creature* FindEnemy(Player* bot, uint32 entry, float range);
 void AddHazards(Player* bot, std::vector<Hazard>& hazards, uint32 entry, float radius);
 Tactic Avoid(Player* bot, std::vector<Hazard> const& hazards);
+Tactic PositionAt(Player* bot, Position const& dest, float tolerance = 1.5f);
 Tactic Stonecore(Player* bot);
+Tactic VortexPinnacle(PlayerbotAI* ai);
 
 class EncounterTrigger : public Trigger
 {
