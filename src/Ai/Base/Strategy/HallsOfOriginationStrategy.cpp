@@ -49,7 +49,14 @@ enum HallsSpells
     SummonSunOrb        = 80352,
     InfernoLeap         = 87653,
     Tranquility         = 75940,
-    AntiMagicPrison     = 76903
+    AntiMagicPrison     = 76903,
+    Fireball            = 89538,
+    MoltenBarrier       = 89542,
+    RuneOfHealing       = 89548,
+    CurseOfRunecaster   = 89551,
+    PactOfDarkness      = 89560,
+    ChargedShot         = 89571,
+    ChargedShotWarning  = 89574
 };
 
 constexpr uint32 PitViper = 39444;
@@ -543,6 +550,44 @@ Tactic ConstructOfSun(PlayerbotAI* ai, Creature* boss)
     return avoid;
 }
 
+Tactic ShareChargedShot(PlayerbotAI* ai, std::vector<Hazard> const& hazards)
+{
+    Player* bot = ai->GetBot();
+    // A moving tank would turn the cleave into the stack. Let the
+    // unmarked damage dealers step in without interrupting a heal.
+    if (IsTank(bot) || bot->HealthBelowPct(45))
+        return {};
+
+    for (Group::MemberSlot const& member : bot->GetGroup()->GetMemberSlots())
+    {
+        Player* ally = bot->GetMap()->GetPlayer(member.guid);
+        if (!ally || !ally->IsAlive() || !bot->IsWithinDistInMap(ally, 15.0f))
+            continue;
+
+        Aura const* mark = ally->GetAura(ChargedShotWarning);
+        if (!mark)
+            continue;
+
+        Creature* archer = bot->GetMap()->GetCreature(mark->GetCasterGUID());
+        if (!archer || Casting(archer) != ChargedShot || !bot->IsInCombatWith(archer))
+            continue;
+
+        if (ally == bot || bot->GetExactDist(ally) <= 3.5f)
+            return Tactic::Hold();
+
+        if (IsHealer(bot) || !bot->IsWithinLOSInMap(ally) || std::abs(bot->GetPositionZ() - ally->GetPositionZ()) > 2.0f)
+            continue;
+
+        if (std::none_of(hazards.begin(), hazards.end(), [ally](Hazard const& danger)
+            {
+                return ally->GetExactDist2d(danger.center) < danger.radius;
+            }))
+            return PositionAt(bot, *ally, 3.5f);
+    }
+
+    return {};
+}
+
 Tactic VaultAndGuards(PlayerbotAI* ai)
 {
     Player* bot = ai->GetBot();
@@ -561,9 +606,40 @@ Tactic VaultAndGuards(PlayerbotAI* ai)
         if (anomaly->GetAuraCount(74881) >= 9 || Casting(anomaly) == 74888)
             hazards.push_back({ anomaly->GetPosition(), 11.0f });
 
+    // Runecasters heal enemies within two yards of the rune. Move far
+    // enough to bring a melee attacker out of it with the tank.
+    if (IsTank(bot))
+        if (Unit* victim = bot->GetVictim())
+            if (victim->GetVictim() == bot && victim->HasAura(RuneOfHealing))
+                if (Creature* rune = victim->FindNearestCreature(39258, 5.0f))
+                    hazards.push_back({ rune->GetPosition(), 10.0f });
+
+    if (Creature* lancer = FindEnemy(bot, 48141, 18.0f))
+        if (lancer->HasAura(PactOfDarkness))
+            hazards.push_back({ lancer->GetPosition(), 7.0f });
+
     Tactic avoid = Avoid(bot, hazards);
     if (avoid.response == Response::Move)
         return avoid;
+
+    if (Tactic share = ShareChargedShot(ai, hazards); share.response != Response::None)
+        return share;
+
+    for (Group::MemberSlot const& member : bot->GetGroup()->GetMemberSlots())
+        if (Player* ally = bot->GetMap()->GetPlayer(member.guid))
+            if (ally->IsAlive() && ally->HasAura(CurseOfRunecaster))
+                if (Tactic cure = CastAvailable(ai, ally, { 475, 2782, 51886 }); cure.response != Response::None)
+                    return cure;
+
+    if (Creature* caster = FindEnemy(bot, 48143, 45.0f))
+    {
+        if (Tactic purge = DispelBossAura(ai, caster, { MoltenBarrier }, hazards); purge.response != Response::None)
+            return purge;
+
+        if (Casting(caster) == Fireball)
+            if (Tactic interrupt = Interrupt(ai, caster); interrupt.response != Response::None)
+                return interrupt;
+    }
 
     for (uint32 entry : { 40715, 41371 })
         if (Creature* caster = FindEnemy(bot, entry, 45.0f))
@@ -712,7 +788,16 @@ Tactic HallsOfOrigination(PlayerbotAI* ai)
     {
         std::vector<Hazard> hazards;
         AddHazards(bot, hazards, 41144, 7.0f); // Alpha Beams
-        return Avoid(bot, hazards);
+        if (Tactic avoid = Avoid(bot, hazards); avoid.response != Response::None)
+            return avoid;
+
+        // Reacquire Anraphet after the last trogg dies or a beam
+        // forces the group out of range.
+        if (!IsHealer(bot))
+            if (Creature* boss = instance->GetCreature(Anraphet))
+                if (bot->IsInCombatWith(boss) && bot->IsValidAttackTarget(boss) && bot->IsWithinLOSInMap(boss))
+                    return Tactic::Focus(boss);
+        return {};
     }
 
     if (instance->GetBossState(Isiset) == IN_PROGRESS)
