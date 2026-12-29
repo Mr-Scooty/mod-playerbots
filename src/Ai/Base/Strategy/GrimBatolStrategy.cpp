@@ -420,7 +420,7 @@ Tactic DukeOfBelow(PlayerbotAI* ai, Creature* boss)
     // The eye appears five seconds before the first pulse. Stay inside
     // the five-yard shelter through the end of the channel.
     if (Creature* eye = bot->FindNearestCreature(GaleEye, 130.0f))
-        return PositionAt(bot, *eye, 2.0f);
+        return TakeCover(bot, *eye, 2.0f);
 
     if (Spell* cast = boss->GetCurrentSpell(CURRENT_GENERIC_SPELL))
         if (cast->GetSpellInfo()->Id == BindingShadows)
@@ -471,13 +471,17 @@ Tactic DukeOfBelow(PlayerbotAI* ai, Creature* boss)
     if (bot->HasAura(FeebleBody))
         return Tactic::Hold();
 
-    // Keep the tank near the possible eyes. Starting at Erudax's spawn
-    // leaves too far to run when the eye appears across the room.
-    if (IsTank(bot) && boss->GetVictim() == bot && bot->GetExactDist2d(GaleCenter) > 8.0f)
+    // Enfeebling Blow and threat changes can leave a different player
+    // leading Erudax. Keep the group within a five-second run of the eye.
+    float distance = bot->GetExactDist2d(GaleCenter);
+    if (boss->GetVictim() == bot && distance > 8.0f)
         return PositionAt(bot, GaleCenter);
 
     if (IsHealer(bot))
-        return bot->GetExactDist2d(GaleCenter) > 18.0f ? PositionAt(bot, GaleCenter) : Tactic{};
+        return distance > 14.0f ? PositionAt(bot, GaleCenter) : Tactic{};
+
+    if (PlayerbotAI::IsRanged(bot) && distance > 16.0f && boss->GetExactDist2d(GaleCenter) < 26.0f)
+        return PositionAt(bot, GaleCenter);
 
     return bot->IsValidAttackTarget(boss) ? EngageAdd(bot, boss) : Tactic{};
 }

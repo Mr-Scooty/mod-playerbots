@@ -289,6 +289,15 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 
     AllowActivity();
 
+    // A pending spell delays the next AI update until cast completion. Allow
+    // the encounter strategy to react while there is still time to get clear.
+    if (sPlayerbotAIConfig.applyInstanceStrategies && bot->IsInCombat() && bot->IsNonMeleeSpellCast(false, false, true) &&
+        CataclysmDungeons::ShouldInterruptCast(this))
+    {
+        InterruptSpell();
+        SetNextCheckDelay(0);
+    }
+
     if (!CanUpdateAI())
         return;
 

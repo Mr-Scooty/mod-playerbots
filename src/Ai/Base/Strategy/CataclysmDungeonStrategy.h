@@ -43,8 +43,10 @@ struct Tactic
     Position point;
     ObjectGuid target;
     uint32 spellId = 0;
+    bool interruptCast = false;
 
     static Tactic Move(Position const& dest) { return { Response::Move, dest, {} }; }
+    static Tactic Dodge(Position const& dest) { return { Response::Move, dest, {}, 0, true }; }
     static Tactic Hold() { return { Response::Hold, {}, {} }; }
     static Tactic Jump(Position const& dest) { return { Response::Jump, dest, {} }; }
     static Tactic UseObject(GameObject* object);
@@ -61,6 +63,7 @@ struct Hazard
 
 bool IsTank(Player* bot);
 bool IsHealer(Player* bot);
+bool ShouldInterruptCast(PlayerbotAI* ai);
 uint32 Casting(Unit* unit);
 Creature* FindEnemy(Player* bot, uint32 entry, float range);
 void AddHazards(Player* bot, std::vector<Hazard>& hazards, uint32 entry, float radius);
@@ -69,6 +72,7 @@ Tactic Avoid(Player* bot, std::vector<Hazard> const& hazards, Position const* ce
 Tactic StepAside(Player* bot, Creature* source, float arc, float range, std::vector<Hazard> const& hazards = {},
     float maxRadius = 40.0f);
 Tactic PositionAt(Player* bot, Position const& dest, float tolerance = 1.5f);
+Tactic TakeCover(Player* bot, Position const& dest, float tolerance = 1.5f);
 Tactic CastAvailable(PlayerbotAI* ai, Unit* target, std::initializer_list<uint32> spells);
 Tactic DispelBossAura(PlayerbotAI* ai, Creature* boss, std::initializer_list<uint32> auras,
     std::vector<Hazard> const& hazards = {});

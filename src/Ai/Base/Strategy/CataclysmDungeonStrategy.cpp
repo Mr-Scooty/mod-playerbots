@@ -105,6 +105,18 @@ public:
 };
 }
 
+bool ShouldInterruptCast(PlayerbotAI* ai)
+{
+    if (!ai->GetBot()->GetMap()->IsDungeon() || !ai->HasStrategy("cataclysm dungeons", BOT_STATE_COMBAT) ||
+        ai->HasStrategy("stay", BOT_STATE_COMBAT) || !ai->CanMove())
+        return false;
+
+    // A cast can last longer than the warning for a cone or a ground effect.
+    // Never cancel it for routine positioning, target switches or dispels.
+    Tactic tactic = ChooseTactic(ai);
+    return tactic.interruptCast || tactic.response == Response::Jump || tactic.response == Response::TurnAway;
+}
+
 bool IsTank(Player* bot)
 {
     if (uint8 roles = Roles(bot))
@@ -264,6 +276,15 @@ Tactic PositionAt(Player* bot, Position const& dest, float tolerance)
     return Tactic::Move({ x, y, floor });
 }
 
+Tactic TakeCover(Player* bot, Position const& dest, float tolerance)
+{
+    Tactic tactic = PositionAt(bot, dest, tolerance);
+    if (tactic.response == Response::Move)
+        return Tactic::Dodge(tactic.point);
+
+    return tactic;
+}
+
 void AddHazards(Player* bot, std::vector<Hazard>& hazards, uint32 entry, float radius)
 {
     std::vector<Creature*> effects;
@@ -311,7 +332,7 @@ Tactic Avoid(Player* bot, std::vector<Hazard> const& hazards, Position const* ce
                 continue;
 
             if (std::isfinite(floor) && std::abs(floor - z) <= 4.0f && bot->IsWithinLOS(x, y, floor + 1.0f))
-                return Tactic::Move({ x, y, floor });
+                return Tactic::Dodge({ x, y, floor });
         }
 
     return {};
@@ -341,7 +362,7 @@ Tactic StepAside(Player* bot, Creature* source, float arc, float range, std::vec
                 }))
                 continue;
 
-            if (Tactic move = PositionAt(bot, pos, 0.5f); move.response == Response::Move)
+            if (Tactic move = TakeCover(bot, pos, 0.5f); move.response == Response::Move)
                 return move;
         }
 
