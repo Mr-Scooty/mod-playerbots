@@ -110,6 +110,42 @@ Tactic MaintainParty(PlayerbotAI* ai)
     return {};
 }
 
+// Cataclysm replaced the separate prayers and greater blessings with
+// one spell that chooses a single or group aura on hit. Check the aura
+// actually applied, including equivalent effects from another class.
+Tactic PrepareParty(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    if (bot->GetVehicle() || bot->IsMounted() || bot->IsInFlight() || !bot->IsStandState() ||
+        bot->IsNonMeleeSpellCast(false) || sPlayerbotAIConfig.autoPartyBuffs != AutoPartyBuffMode::GROUP_OR_RAID)
+        return {};
+
+    switch (bot->getClass())
+    {
+        case CLASS_PRIEST:
+            if (!bot->HasAura(79105) && !bot->HasAura(79104) && !bot->HasAura(469) && !bot->HasAura(6307) && !bot->HasAura(90364))
+                if (Tactic fortitude = CastAvailable(ai, bot, { 21562 }); fortitude.response != Response::None)
+                    return fortitude;
+            if (!bot->HasAura(79107) && !bot->HasAura(79106) && !bot->HasAura(19891))
+                return CastAvailable(ai, bot, { 27683 });
+            break;
+        case CLASS_MAGE:
+            if (!bot->HasAura(79058) && !bot->HasAura(79057) && !bot->HasAura(79038) && !bot->HasAura(79039))
+                return CastAvailable(ai, bot, { 1459 });
+            break;
+        case CLASS_DRUID:
+        case CLASS_PALADIN:
+            if (!bot->HasAura(79061) && !bot->HasAura(79060) && !bot->HasAura(79063) && !bot->HasAura(79062) &&
+                !bot->HasAura(90363) && !bot->HasAura(79102, bot->GetGUID()) && !bot->HasAura(79101, bot->GetGUID()))
+                return CastAvailable(ai, bot, { 1126, 20217 });
+            break;
+        default:
+            break;
+    }
+
+    return {};
+}
+
 Tactic ChooseTactic(PlayerbotAI* ai)
 {
     Player* bot = ai->GetBot();
@@ -140,8 +176,10 @@ Tactic ChooseTactic(PlayerbotAI* ai)
     }
 
     Tactic tactic = handler(ai);
-    if (tactic.response != Response::None || !bot->IsInCombat())
+    if (tactic.response != Response::None)
         return tactic;
+    if (!bot->IsInCombat())
+        return PrepareParty(ai);
 
     if (IsHealer(bot))
         return sPlayerbotAIConfig.autoSaveMana ? MaintainParty(ai) : Tactic{};
