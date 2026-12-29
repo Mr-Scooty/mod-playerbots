@@ -43,6 +43,7 @@ enum PinnacleCreatures
 
 enum PinnacleSpells
 {
+    CallCyclones        = 86329,
     StormsEdge          = 86310,
     Gale                = 85084,
     Wind                = 88244,
@@ -121,12 +122,21 @@ Position RadialPosition(Creature* boss, float angle, float distance, float floor
 Tactic Cyclones(Player* bot, Creature* boss)
 {
     float distance = bot->GetExactDist2d(boss);
-    bool pulledIn = boss->HasAura(StormsEdge) || boss->FindNearestCreature(ErtansVortex, 12.0f);
+    // React during the three-second recall. A proximity query alone includes
+    // both combat reaches and even finds the outer ring at 25 yards.
+    bool pulledIn = boss->HasAura(CallCyclones) || boss->HasAura(StormsEdge);
+    if (!pulledIn)
+        if (Creature* vortex = boss->FindNearestCreature(ErtansVortex, 12.0f))
+            pulledIn = boss->GetExactDist2d(vortex) < 12.0f;
+
     if (distance > 17.0f || (pulledIn && distance < 11.0f))
         return PositionAt(bot, RadialPosition(boss, boss->GetAngle(bot), 14.0f, boss->GetPositionZ()));
 
     if (pulledIn)
         return Tactic::Hold();
+
+    if (distance > 7.0f && (IsTank(bot) || (!IsHealer(bot) && !PlayerbotAI::IsRanged(bot))))
+        return PositionAt(bot, RadialPosition(boss, boss->GetAngle(bot), 3.0f, boss->GetPositionZ()));
 
     return {};
 }
