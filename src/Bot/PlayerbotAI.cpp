@@ -4,6 +4,7 @@
  */
 
 #include "PlayerbotAI.h"
+#include "CataclysmDungeonStrategy.h"
 #include "MovementPackets.h"
 #include "ChatPackets.h"
 
@@ -396,6 +397,10 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         nextTransportCheck -= elapsed;
     else
         nextTransportCheck = 0;
+
+    if (!nextTransportCheck && bot->GetMapId() == 644 && !bot->GetMap()->IsHeroic() &&
+        sPlayerbotAIConfig.applyInstanceStrategies && CataclysmDungeons::UpdateMakersLift(this))
+        nextTransportCheck = 1000;
 
     if (!nextTransportCheck)
     {
@@ -1793,6 +1798,7 @@ void PlayerbotAI::ApplyInstanceStrategies(uint32 mapId, bool tellMaster)
                 strategyName = "blackrock caverns";
             break;
         case 657: // The Vortex Pinnacle
+        case 644: // Halls of Origination
         case 725: // The Stonecore
             if (bot->FindMap() && !bot->GetMap()->IsHeroic())
                 strategyName = "cataclysm dungeons";

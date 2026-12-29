@@ -5,11 +5,13 @@
 
 #include "CataclysmDungeonStrategy.h"
 
+#include "GameObject.h"
 #include "GenericSpellActions.h"
 #include "Group.h"
 #include "LFG.h"
 #include "Map.h"
 #include "MotionMaster.h"
+#include "MovementTypedefs.h"
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
 #include "Spell.h"
@@ -42,6 +44,8 @@ Tactic ChooseTactic(PlayerbotAI* ai)
 
     switch (bot->GetMapId())
     {
+        case 644:
+            return HallsOfOrigination(ai);
         case 657:
             return VortexPinnacle(ai);
         case 725:
@@ -66,13 +70,18 @@ public:
             return 1.0f;
 
         Tactic const& tactic = trigger->GetTactic();
+        // Facing and attack actions can replace the spline in mid-air.
+        if (tactic.response == Response::Hold && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE)
+            return 0.0f;
+
         std::string const name = action->getName();
         if (tactic.response == Response::Focus && (name == "dps assist" || name == "tank assist"))
             return 0.0f;
 
         // Reaching a target, facing it, or stopping to cast on the way back
         // can cancel a point move before the bot has left the damage area.
-        bool escaping = MovingToSafety(bot, context) || tactic.response == Response::Move;
+        bool escaping = MovingToSafety(bot, context) || tactic.response == Response::Move ||
+                        tactic.response == Response::JumpDown || tactic.response == Response::TurnAway;
         if (escaping && (name == "set facing" || dynamic_cast<CastSpellAction*>(action)))
             return 0.0f;
 
@@ -130,6 +139,31 @@ Creature* FindEnemy(Player* bot, uint32 entry, float range)
 Tactic Tactic::Focus(Unit* target)
 {
     return { Response::Focus, {}, target->GetGUID() };
+}
+
+Tactic Tactic::UseObject(GameObject* object)
+{
+    return { Response::UseObject, {}, object->GetGUID() };
+}
+
+Tactic Tactic::TurnAway(Unit* caster)
+{
+    return { Response::TurnAway, {}, caster->GetGUID() };
+}
+
+Tactic Interrupt(PlayerbotAI* ai, Unit* caster)
+{
+    Player* bot = ai->GetBot();
+    if (!Casting(caster) || !bot->IsValidAttackTarget(caster))
+        return {};
+
+    // Check the player's actual spellbook, range, resources and cooldown.
+    // Skull Bash has different entries for Bear and Cat Form.
+    for (uint32 spellId : { 6552, 1766, 47528, 96231, 57994, 2139, 34490, 80964, 80965 })
+        if (bot->HasSpell(spellId) && ai->CanCastSpell(spellId, caster))
+            return { Response::Interrupt, {}, caster->GetGUID(), spellId };
+
+    return {};
 }
 
 Tactic Tactic::SpellClick(Creature* npc)
@@ -209,8 +243,12 @@ bool EncounterTrigger::IsActive()
     {
         case Response::Focus:
             return bot->GetVictim() == nullptr || bot->GetVictim()->GetGUID() != _tactic.target;
+        case Response::TurnAway:
+        case Response::UseObject:
+        case Response::Interrupt:
         case Response::SpellClick:
             return true;
+        case Response::JumpDown:
         case Response::Move:
             if (!botAI->CanMove() || botAI->HasStrategy("stay", BOT_STATE_COMBAT))
             {
@@ -230,6 +268,49 @@ bool EncounterAction::Execute(Event /*event*/)
     {
         case Response::Focus:
             return Attack(botAI->GetUnit(tactic.target));
+        case Response::UseObject:
+            if (GameObject* object = bot->GetGameObjectIfCanInteractWith(tactic.target))
+                if (!object->HasFlag(GAMEOBJECT_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE | GO_FLAG_LOCKED))
+                {
+                    object->Use(bot);
+                    return true;
+                }
+            return false;
+        case Response::TurnAway:
+            if (Unit* caster = botAI->GetUnit(tactic.target))
+            {
+                if (bot->IsNonMeleeSpellCast(false))
+                    botAI->InterruptSpell();
+                bot->StopMoving();
+                if (bot->HasInArc(float(M_PI), caster))
+                    bot->SetFacingTo(caster->GetAngle(bot), true);
+                return true;
+            }
+            return false;
+        case Response::Interrupt:
+            if (Unit* caster = botAI->GetUnit(tactic.target))
+                return botAI->CastSpell(tactic.spellId, caster);
+            return false;
+        case Response::JumpDown:
+        {
+            if (!botAI->CanMove() || botAI->HasStrategy("stay", BOT_STATE_COMBAT) ||
+                bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE)
+                return false;
+
+            float drop = bot->GetPositionZ() - tactic.point.GetPositionZ();
+            if (drop <= 0.0f || drop > 28.0f || bot->GetExactDist2d(tactic.point) > 17.0f)
+                return false;
+
+            if (bot->IsNonMeleeSpellCast(false))
+                botAI->InterruptSpell();
+            bot->GetMotionMaster()->Clear();
+            // The spline speed is measured along the 3-D chord. Compute the
+            // flight time for a normal jump under the server's gravity.
+            constexpr float jumpSpeed = 7.0f;
+            float time = (jumpSpeed + std::sqrt(jumpSpeed * jumpSpeed + 2.0f * Movement::gravity * drop)) / Movement::gravity;
+            bot->GetMotionMaster()->MoveJumpWithGravity(tactic.point, bot->GetExactDist(tactic.point) / time, Movement::gravity);
+            return true;
+        }
         case Response::SpellClick:
             if (Creature* npc = bot->GetNPCIfCanInteractWith(tactic.target, UNIT_NPC_FLAG_SPELLCLICK))
                 return npc->HandleSpellClick(bot);

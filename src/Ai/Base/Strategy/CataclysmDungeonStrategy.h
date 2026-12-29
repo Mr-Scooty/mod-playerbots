@@ -25,7 +25,11 @@ enum class Response
     Move,
     Hold,
     Focus,
-    SpellClick
+    SpellClick,
+    UseObject,
+    JumpDown,
+    TurnAway,
+    Interrupt
 };
 
 // Trigger checks and action execution can be separated by other AI work.
@@ -35,9 +39,13 @@ struct Tactic
     Response response = Response::None;
     Position point;
     ObjectGuid target;
+    uint32 spellId = 0;
 
     static Tactic Move(Position const& dest) { return { Response::Move, dest, {} }; }
     static Tactic Hold() { return { Response::Hold, {}, {} }; }
+    static Tactic JumpDown(Position const& dest) { return { Response::JumpDown, dest, {} }; }
+    static Tactic UseObject(GameObject* object);
+    static Tactic TurnAway(Unit* caster);
     static Tactic Focus(Unit* target);
     static Tactic SpellClick(Creature* npc);
 };
@@ -55,6 +63,9 @@ Creature* FindEnemy(Player* bot, uint32 entry, float range);
 void AddHazards(Player* bot, std::vector<Hazard>& hazards, uint32 entry, float radius);
 Tactic Avoid(Player* bot, std::vector<Hazard> const& hazards);
 Tactic PositionAt(Player* bot, Position const& dest, float tolerance = 1.5f);
+Tactic Interrupt(PlayerbotAI* ai, Unit* caster);
+bool UpdateMakersLift(PlayerbotAI* ai);
+Tactic HallsOfOrigination(PlayerbotAI* ai);
 Tactic Stonecore(Player* bot);
 Tactic VortexPinnacle(PlayerbotAI* ai);
 
