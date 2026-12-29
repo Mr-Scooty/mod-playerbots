@@ -39,6 +39,25 @@ Player* FirstHumanMember(Group* group)
     return nullptr;
 }
 
+// Linked players disappear on logout. The Dungeon Finder roster still contains
+// their GUIDs until they leave, so keep the bots reserved for that party.
+bool HasOfflineDungeonPlayer(Group const* group)
+{
+    if (!group->isLFGGroup())
+        return false;
+
+    for (Group::MemberSlot const& member : group->GetMemberSlots())
+    {
+        if (ObjectAccessor::FindConnectedPlayer(member.guid))
+            continue;
+
+        uint32 account = sCharacterCache->GetCharacterAccountIdByGuid(member.guid);
+        if (account && !sPlayerbotAIConfig.IsInRandomAccountList(account))
+            return true;
+    }
+    return false;
+}
+
 // Start with the core's expanded, lock-filtered list (including random and in-progress runs).
 // Keep at least one common dungeon as each additional bot is selected.
 struct DungeonRequest
@@ -392,6 +411,9 @@ void RandomPlayerbotMgr::UpdateQueueBots(uint32 limit)
                     sLFGMgr->UpdateRoleCheck(group->GetGUID(), guid, LfgJoinAction(GET_PLAYERBOT_AI(bot)).GetRoles());
                 continue;
             }
+            if (HasOfflineDungeonPlayer(group))
+                continue;
+
             group->RemoveMember(guid);
             if (bot->IsBeingTeleported())
                 continue;

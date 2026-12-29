@@ -418,6 +418,13 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     // Update the bot's group status (moved to helper function)
     UpdateAIGroupMaster();
 
+    // Wait for a player to reconnect before running autonomous dungeon actions.
+    if (!master && bot->GetSession()->IsQueueOnlyBot() && bot->GetGroup() && bot->GetGroup()->isLFGGroup())
+    {
+        SetNextCheckDelay(sPlayerbotAIConfig.globalCoolDown);
+        return;
+    }
+
     // Update internal AI
     UpdateAIInternal(elapsed, minimal);
     YieldThread(bot, GetReactDelay());
@@ -452,6 +459,10 @@ void PlayerbotAI::UpdateAIGroupMaster()
     // Bot in BG, but master no longer part of a group: release master
     // Exclude alt and addclass bots as they rely on current (real player) master, security-wise.
     if (bot->InBattleground() && IsRandomBot && master && !master->GetGroup())
+        SetMaster(nullptr);
+
+    // The player we followed may have left while another party member is offline.
+    if (master && bot->GetSession()->IsQueueOnlyBot() && group->isLFGGroup() && master->GetGroup() != group)
         SetMaster(nullptr);
 
     PlayerbotAI* masterBotAI = nullptr;
@@ -4463,12 +4474,16 @@ Player* PlayerbotAI::FindNewMaster()
     if (!group)
         return nullptr;
 
-    Player* groupLeader = GetGroupLeader();
-    PlayerbotAI* leaderBotAI = GET_PLAYERBOT_AI(groupLeader);
-    if (!leaderBotAI || leaderBotAI->IsRealPlayer())
-        return groupLeader;
+    if (Player* groupLeader = GetGroupLeader())
+    {
+        PlayerbotAI* leaderBotAI = GET_PLAYERBOT_AI(groupLeader);
+        if (!leaderBotAI || leaderBotAI->IsRealPlayer())
+            return groupLeader;
+    }
+    else if (!bot->GetSession()->IsQueueOnlyBot() || !group->isLFGGroup())
+        return nullptr;
 
-    // Find the real player in group
+    // A disconnected Dungeon Finder leader keeps their slot. Follow another online player.
     for (GroupReference* gref = group->GetFirstMember(); gref; gref = gref->next())
     {
         Player* member = gref->GetSource();
