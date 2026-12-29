@@ -3,16 +3,22 @@
  * and/or modify it under version 3 of the License, or (at your option), any later version.
  */
 
-
 #include "CataclysmDungeonStrategy.h"
 
 #include "Creature.h"
 #include "CreatureAI.h"
+#include "DynamicObject.h"
 #include "Group.h"
 #include "InstanceScript.h"
+#include "LastSpellCastValue.h"
 #include "Map.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
+#include "Playerbots.h"
+#include "SpellAuras.h"
+#include "WorldSession.h"
+#include <chrono>
+#include <ctime>
 
 namespace CataclysmDungeons
 {
@@ -28,6 +34,7 @@ enum PinnacleEncounters
 enum PinnacleCreatures
 {
     ErtansVortex        = 46007,
+    HowlingGale         = 45572,
     SkyfallStar         = 52019,
     TempleAdept         = 45935,
     UnstableField       = 46492,
@@ -37,11 +44,17 @@ enum PinnacleCreatures
 enum PinnacleSpells
 {
     StormsEdge          = 86310,
+    Gale                = 85084,
     Wind                = 88244,
     ChillingBreath      = 88308,
     Supremacy           = 86930,
     GroundingField      = 87726,
-    SlipstreamTransit   = 85063
+    SlipstreamTransit   = 85063,
+    GreaterHeal         = 87779,
+    LightningLash       = 87762,
+    Cloudburst          = 88170,
+    Hurricane           = 88171,
+    StormSurge          = 88055
 };
 
 Position const WindCenter = { -1216.12f, 64.026f, 734.26f };
@@ -195,6 +208,139 @@ Tactic Shelter(Player* bot, Creature* boss)
 
     return {};
 }
+
+Position const FirstRamp = { -1032.0f, 484.0f, 700.0f };
+Position const SecondRamp = { -854.0f, 486.0f, 700.0f };
+
+
+// Damage suppresses a gale for ten seconds. The same proc cooldown
+// starts for a leader's hit and a bot's hit, so let either open the way.
+Tactic CalmGale(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    if (bot->IsMounted() || IsHealer(bot) || ai->HasStrategy("stay", BOT_STATE_NON_COMBAT))
+        return {};
+
+    Player* leader = ai->GetMaster();
+    if (!leader)
+        leader = ai->GetGroupLeader();
+    if (!leader || !leader->IsAlive() || !bot->IsInPartyWith(leader) || !bot->IsInMap(leader))
+        return {};
+
+    Creature* gale = nullptr;
+    std::vector<Creature*> winds;
+    bot->GetCreatureListWithEntryInGrid(winds, HowlingGale, 35.0f);
+    for (Creature* wind : winds)
+        if (leader->IsWithinDistInMap(wind, 32.0f) && bot->IsValidAttackTarget(wind))
+            if (Aura* gust = wind->GetAura(Gale))
+                if (!gust->IsProcOnCooldown(std::chrono::steady_clock::now()) &&
+                    (!gale || bot->GetExactDist(wind) < bot->GetExactDist(gale)))
+                    gale = wind;
+
+    if (!gale)
+        return {};
+
+    // Let a shot in flight arrive before another bot spends its cooldown.
+    for (Group::MemberSlot const& member : bot->GetGroup()->GetMemberSlots())
+        if (Player* ally = bot->GetMap()->GetPlayer(member.guid))
+            if (PlayerbotAI* other = GET_PLAYERBOT_AI(ally))
+            {
+                LastSpellCast const& last = other->GetAiObjectContext()->GetValue<LastSpellCast&>("last spell cast")->Get();
+                if (last.target == gale->GetGUID() && last.timer + 2 > time(nullptr))
+                    return {};
+            }
+
+    // Heroic Throw, Arcane Shot, Ice Lance, Earth Shock, Icy Touch, Throw,
+    // Fel Flame, Moonfire, Judgement, Frostbolt, Shadow Bolt and Smite.
+    return CastAvailable(ai, gale, { 57755, 3044, 30455, 8042, 45477, 2764, 77799, 8921, 20271, 116, 686, 585 });
+}
+
+// The two anti-magic pyramids protect packs on the way to Asaad. Pull
+// back towards the cleared ramp, away from the next group.
+Tactic LeavePyramid(Player* bot, Creature* enemy)
+{
+    Unit* target = enemy->GetVictim();
+    Player* tank = target ? target->ToPlayer() : nullptr;
+    if (!tank || !tank->GetSession()->IsBot() || !IsTank(tank) || (tank != bot && !bot->IsInPartyWith(tank)))
+        return {};
+
+    Position const& out = enemy->GetExactDist(FirstRamp) < enemy->GetExactDist(SecondRamp) ? FirstRamp : SecondRamp;
+    if (bot->GetExactDist(out) > 49.0f || std::abs(bot->GetPositionZ() - out.GetPositionZ()) > 10.0f)
+        return {};
+
+    return PositionAt(bot, out, tank == bot ? 2.0f : 4.0f);
+}
+
+Tactic PinnaclePacks(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    std::vector<Creature*> pack;
+    bot->GetCreatureListWithEntryInGrid(pack, 0, 48.0f);
+    std::vector<Hazard> hazards;
+    Creature* adept = nullptr;
+    Creature* protectedEnemy = nullptr;
+    Creature* caster = nullptr;
+    bool wait = false;
+    for (Creature* enemy : pack)
+    {
+        if (!enemy->IsAlive() || !enemy->IsInCombat())
+            continue;
+
+        if (DynamicObject* hurricane = enemy->GetDynObject(Hurricane))
+            hazards.push_back({ hurricane->GetPosition(), 9.5f });
+
+        if (enemy->HasAura(StormSurge))
+        {
+            hazards.push_back({ enemy->GetPosition(), 9.5f });
+            if (enemy == bot->GetVictim())
+                wait = true;
+        }
+
+        if (!bot->IsValidAttackTarget(enemy) || !bot->IsWithinLOSInMap(enemy))
+            continue;
+
+        if (enemy->HasAura(GroundingField))
+        {
+            if (!protectedEnemy || enemy->GetVictim() == bot)
+                protectedEnemy = enemy;
+        }
+        else if (enemy->GetEntry() == TempleAdept && (!adept || enemy->GetHealthPct() < adept->GetHealthPct()))
+            adept = enemy;
+
+        uint32 spell = Casting(enemy);
+        if (spell == GreaterHeal)
+        {
+            if (Tactic heal = Interrupt(ai, enemy); heal.response != Response::None)
+                return heal;
+        }
+        else if (spell == LightningLash || spell == Cloudburst)
+            caster = enemy;
+    }
+
+    if (Tactic dodge = Avoid(bot, hazards); dodge.response != Response::None)
+        return dodge;
+
+    if (caster)
+        if (Tactic stop = Interrupt(ai, caster); stop.response != Response::None)
+            return stop;
+
+    if (protectedEnemy)
+        if (Tactic pull = LeavePyramid(bot, protectedEnemy); pull.response != Response::None)
+            return pull;
+
+    // Stay on the cleared side once the aura fades. Following the leader
+    // straight back through the pyramid would shield the same pack again.
+    if (IsTank(bot))
+        if (Unit* victim = bot->GetVictim())
+            if (bot->IsWithinMeleeRange(victim) &&
+                (bot->GetExactDist(FirstRamp) < 10.0f || bot->GetExactDist(SecondRamp) < 10.0f))
+                return Tactic::Hold();
+
+    if (adept && !IsTank(bot) && !IsHealer(bot))
+        return Tactic::Focus(adept);
+
+    return wait ? Tactic::Hold() : Tactic{};
+}
 }
 
 Tactic VortexPinnacle(PlayerbotAI* ai)
@@ -220,13 +366,14 @@ Tactic VortexPinnacle(PlayerbotAI* ai)
         return Tactic::Hold();
 
     if (!bot->IsInCombat())
+    {
+        if (instance->GetBossState(Ertan) == DONE && instance->GetBossState(Altairus) != DONE)
+            if (Tactic quiet = CalmGale(ai); quiet.response != Response::None)
+                return quiet;
+
         return FollowSlipstream(ai, instance);
+    }
 
-    if (instance->GetBossState(Altairus) == DONE && !IsTank(bot) && !IsHealer(bot))
-        if (Creature* adept = FindEnemy(bot, TempleAdept, 35.0f))
-            if (!adept->HasAura(GroundingField))
-                return Tactic::Focus(adept);
-
-    return {};
+    return PinnaclePacks(ai);
 }
 }
