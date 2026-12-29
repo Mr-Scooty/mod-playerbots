@@ -50,6 +50,7 @@ enum PinnacleSpells
     ChillingBreath      = 88308,
     Supremacy           = 86930,
     GroundingField      = 87726,
+    SlipstreamEnter     = 84965,
     SlipstreamTransit   = 85063,
     GreaterHeal         = 87779,
     LightningLash       = 87762,
@@ -105,6 +106,11 @@ Tactic FollowSlipstream(PlayerbotAI* ai, InstanceScript* instance)
         if (!follow)
             continue;
 
+        // Boarding is asynchronous. Do not cast Enter a second time while
+        // the vehicle is assigning a seat to this party member.
+        if (Casting(bot) == SlipstreamEnter || start->HasAura(SlipstreamEnter, bot->GetGUID()))
+            return Tactic::Hold();
+
         if (bot->GetNPCIfCanInteractWith(start->GetGUID(), UNIT_NPC_FLAG_SPELLCLICK))
             return Tactic::SpellClick(start);
 
@@ -130,7 +136,7 @@ Tactic Cyclones(Player* bot, Creature* boss)
             pulledIn = boss->GetExactDist2d(vortex) < 12.0f;
 
     if (distance > 17.0f || (pulledIn && distance < 11.0f))
-        return PositionAt(bot, RadialPosition(boss, boss->GetAngle(bot), 14.0f, boss->GetPositionZ()));
+        return TakeCover(bot, RadialPosition(boss, boss->GetAngle(bot), 14.0f, boss->GetPositionZ()));
 
     if (pulledIn)
         return Tactic::Hold();
@@ -154,15 +160,15 @@ Tactic FaceWind(Player* bot, Creature* boss)
             return Tactic::Hold();
 
         float side = std::sin(boss->GetRelativeAngle(bot)) >= 0.0f ? 1.0f : -1.0f;
-        return PositionAt(bot, RadialPosition(boss, boss->GetOrientation() + side * 1.4f, stayClose ? 3.0f : 7.0f, WindCenter.GetPositionZ()));
+        return TakeCover(bot, RadialPosition(boss, boss->GetOrientation() + side * 1.4f, stayClose ? 3.0f : 7.0f, WindCenter.GetPositionZ()));
     }
 
     // Lead the dragon back across the middle before choosing a wind side.
     if (targeted && boss->GetExactDist2d(WindCenter) > 5.0f)
     {
         float angle = boss->GetAngle(WindCenter);
-        return PositionAt(bot, { WindCenter.GetPositionX() + 10.0f * std::cos(angle),
-                                 WindCenter.GetPositionY() + 10.0f * std::sin(angle), WindCenter.GetPositionZ() });
+        return PositionAt(bot, { WindCenter.GetPositionX() + 4.0f * std::cos(angle),
+                                 WindCenter.GetPositionY() + 4.0f * std::sin(angle), WindCenter.GetPositionZ() });
     }
 
     Creature* current = bot->GetMap()->GetCreature(boss->AI()->GetGUID(1));
@@ -185,7 +191,12 @@ Tactic FaceWind(Player* bot, Creature* boss)
 
     // Altairus hovers ten yards above the floor. A tank standing at the
     // outer edge of melee reach would pull him round with each wind shift.
-    float distance = stayClose ? 3.0f : (PlayerbotAI::IsRanged(bot) ? 17.0f : 9.0f);
+    // Give healers a short crossing so they can resume casting promptly.
+    float distance = PlayerbotAI::IsRanged(bot) ? 17.0f : 9.0f;
+    if (stayClose)
+        distance = 3.0f;
+    else if (IsHealer(bot))
+        distance = 6.0f;
     Position position = RadialPosition(boss, angle, distance, WindCenter.GetPositionZ());
     if (position.GetExactDist2d(WindCenter) > 32.0f)
         position = RadialPosition(boss, angle, 6.0f, WindCenter.GetPositionZ());
@@ -212,7 +223,7 @@ Tactic Shelter(Player* bot, Creature* boss)
             z += target->GetPositionZ();
         }
 
-        return PositionAt(bot, { x / 3.0f, y / 3.0f, z / 3.0f });
+        return TakeCover(bot, { x / 3.0f, y / 3.0f, z / 3.0f });
     }
 
     if (!IsTank(bot) && !IsHealer(bot))
