@@ -1,0 +1,74 @@
+/*
+ * Copyright (C) 2016+ AzerothCore <www.azerothcore.org>, released under GNU AGPL v3 license, you may redistribute it
+ * and/or modify it under version 3 of the License, or (at your option), any later version.
+ */
+
+#pragma once
+
+#include "AttackAction.h"
+#include "Strategy.h"
+
+class CataclysmDungeonStrategy : public Strategy
+{
+public:
+    explicit CataclysmDungeonStrategy(PlayerbotAI* ai) : Strategy(ai) {}
+    std::string const getName() override { return "cataclysm dungeons"; }
+    void InitTriggers(std::vector<TriggerNode*>& triggers) override;
+    void InitMultipliers(std::vector<Multiplier*>& multipliers) override;
+};
+
+namespace CataclysmDungeons
+{
+enum class Response
+{
+    None,
+    Move,
+    Hold,
+    Focus
+};
+
+// Trigger checks and action execution can be separated by other AI work.
+// Never keep a pointer to a creature or an area effect between the two.
+struct Tactic
+{
+    Response response = Response::None;
+    Position point;
+    ObjectGuid target;
+
+    static Tactic Move(Position const& dest) { return { Response::Move, dest, {} }; }
+    static Tactic Hold() { return { Response::Hold, {}, {} }; }
+    static Tactic Focus(Unit* target);
+};
+
+struct Hazard
+{
+    Position center;
+    float radius;
+};
+
+bool IsTank(Player* bot);
+bool IsHealer(Player* bot);
+uint32 Casting(Unit* unit);
+Creature* FindEnemy(Player* bot, uint32 entry, float range);
+void AddHazards(Player* bot, std::vector<Hazard>& hazards, uint32 entry, float radius);
+Tactic Avoid(Player* bot, std::vector<Hazard> const& hazards);
+Tactic Stonecore(Player* bot);
+
+class EncounterTrigger : public Trigger
+{
+public:
+    explicit EncounterTrigger(PlayerbotAI* ai) : Trigger(ai, "cataclysm encounter") {}
+    bool IsActive() override;
+    Tactic const& GetTactic() const { return _tactic; }
+
+private:
+    Tactic _tactic;
+};
+
+class EncounterAction : public AttackAction
+{
+public:
+    explicit EncounterAction(PlayerbotAI* ai) : AttackAction(ai, "handle cataclysm encounter") {}
+    bool Execute(Event event) override;
+};
+}

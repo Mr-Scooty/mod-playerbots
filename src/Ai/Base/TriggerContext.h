@@ -7,6 +7,7 @@
 #define _PLAYERBOT_TRIGGERCONTEXT_H
 
 #include "BlackrockCavernsStrategy.h"
+#include "CataclysmDungeonStrategy.h"
 #include "CureTriggers.h"
 #include "FishingTriggers.h"
 #include "GenericTriggers.h"
@@ -89,6 +90,7 @@ public:
         creators["enemy player near"] = &TriggerContext::enemy_player_near;
 
         creators["karsh armor"] = &TriggerContext::karsh_armor;
+        creators["cataclysm encounter"] = &TriggerContext::cataclysm_encounter;
         creators["tank assist"] = &TriggerContext::TankAssist;
         creators["lose aggro"] = &TriggerContext::LoseAggro;
         creators["has aggro"] = &TriggerContext::HasAggro;
@@ -248,6 +250,7 @@ public:
 
 private:
     static Trigger* karsh_armor(PlayerbotAI* botAI) { return new KarshArmorTrigger(botAI); }
+    static Trigger* cataclysm_encounter(PlayerbotAI* botAI) { return new CataclysmDungeons::EncounterTrigger(botAI); }
     static Trigger* give_food(PlayerbotAI* botAI) { return new GiveFoodTrigger(botAI); }
     static Trigger* give_water(PlayerbotAI* botAI) { return new GiveWaterTrigger(botAI); }
     static Trigger* no_rti(PlayerbotAI* botAI) { return new NoRtiTrigger(botAI); }

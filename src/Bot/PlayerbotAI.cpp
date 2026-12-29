@@ -1666,7 +1666,7 @@ void PlayerbotAI::ApplyInstanceStrategies(uint32 mapId, bool tellMaster)
 {
     static const std::vector<std::string> allInstanceStrategies =
     {
-        "aq20", "blackrock caverns", "blacktemple", "bwl", "gruulslair", "hyjal", "icc", "karazhan",
+        "aq20", "blackrock caverns", "blacktemple", "bwl", "cataclysm dungeons", "gruulslair", "hyjal", "icc", "karazhan",
         "magtheridon", "moltencore", "naxx", "onyxia", "ssc", "tbc-ac", "tempestkeep",
         "ulduar", "voa", "wotlk-an", "wotlk-cos", "wotlk-dtk", "wotlk-eoe", "wotlk-fos",
         "wotlk-gd", "wotlk-hol", "wotlk-hor", "wotlk-hos", "wotlk-nex", "wotlk-occ",
@@ -1791,6 +1791,10 @@ void PlayerbotAI::ApplyInstanceStrategies(uint32 mapId, bool tellMaster)
         case 645:
             if (bot->FindMap() && !bot->GetMap()->IsHeroic())
                 strategyName = "blackrock caverns";
+            break;
+        case 725: // The Stonecore
+            if (bot->FindMap() && !bot->GetMap()->IsHeroic())
+                strategyName = "cataclysm dungeons";
             break;
         default:
             break;
