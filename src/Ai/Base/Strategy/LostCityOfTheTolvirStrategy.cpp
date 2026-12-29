@@ -54,6 +54,7 @@ enum LostCityCreatures
 
 enum LostCitySpells
 {
+    VenomousRage        = 81706,
     Darkness            = 82139,
     Repentance          = 82320,
     WailingWinds        = 83089,
@@ -145,8 +146,9 @@ Tactic GeneralHusam(Player* bot)
     return Avoid(bot, hazards);
 }
 
-Tactic LockmawAndAugh(Player* bot, Creature* boss)
+Tactic LockmawAndAugh(PlayerbotAI* ai, Creature* boss)
 {
+    Player* bot = ai->GetBot();
     std::vector<Hazard> hazards;
     AddHazards(bot, hazards, DustFlail, 9.0f);
     if (Creature* augh = bot->FindNearestCreature(AughWhirlwind, 25.0f))
@@ -160,6 +162,10 @@ Tactic LockmawAndAugh(Player* bot, Creature* boss)
     // Kite Augh across the clearing instead of running up the banks.
     if (Tactic avoid = Avoid(bot, hazards, boss ? &boss->GetHomePosition() : nullptr, 22.0f); avoid.response != Response::None)
         return avoid;
+
+    if (boss)
+        if (Tactic dispel = DispelBossAura(ai, boss, { VenomousRage }, hazards); dispel.response != Response::None)
+            return dispel;
 
     // The crocolisks fixate on a bleeding player. Leave the tank on
     // Lockmaw and keep damage dealers off the invulnerable Augh.
@@ -292,7 +298,7 @@ Tactic LostCityOfTheTolvir(PlayerbotAI* ai)
         return GeneralHusam(bot);
 
     if (instance->GetBossState(Lockmaw) == IN_PROGRESS)
-        return LockmawAndAugh(bot, instance->GetCreature(Lockmaw));
+        return LockmawAndAugh(ai, instance->GetCreature(Lockmaw));
 
     if (instance->GetBossState(Barim) == IN_PROGRESS)
         if (Creature* boss = instance->GetCreature(Barim))

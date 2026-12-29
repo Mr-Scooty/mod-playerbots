@@ -70,6 +70,8 @@ Tactic StepAside(Player* bot, Creature* source, float arc, float range, std::vec
     float maxRadius = 40.0f);
 Tactic PositionAt(Player* bot, Position const& dest, float tolerance = 1.5f);
 Tactic CastAvailable(PlayerbotAI* ai, Unit* target, std::initializer_list<uint32> spells);
+Tactic DispelBossAura(PlayerbotAI* ai, Creature* boss, std::initializer_list<uint32> auras,
+    std::vector<Hazard> const& hazards = {});
 Tactic Interrupt(PlayerbotAI* ai, Unit* caster);
 bool UpdateMakersLift(PlayerbotAI* ai);
 Tactic GrimBatol(PlayerbotAI* ai);

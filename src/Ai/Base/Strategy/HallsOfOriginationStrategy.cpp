@@ -37,6 +37,9 @@ enum HallsSpells
 {
     ShieldOfLight       = 74938,
     ReverberatingHymn   = 75322,
+    VeilOfSky           = 74133,
+    VeilOfSkyTwo        = 74372,
+    VeilOfSkyThree      = 74373,
     Supernova           = 74136,
     SummonSunOrb        = 80352,
     InfernoLeap         = 87653,
@@ -163,11 +166,16 @@ Tactic Earthrager(Player* bot, Creature* boss)
     return {};
 }
 
-Tactic ConstructOfMagic(Player* bot, Creature* boss)
+Tactic ConstructOfMagic(PlayerbotAI* ai, Creature* boss)
 {
     if (Casting(boss) == Supernova)
         return Tactic::TurnAway(boss);
 
+    Tactic dispel = DispelBossAura(ai, boss, { VeilOfSky, VeilOfSkyTwo, VeilOfSkyThree });
+    if (dispel.response != Response::None)
+        return dispel;
+
+    Player* bot = ai->GetBot();
     if (!IsHealer(bot))
     {
         // Each split ends on one death. Focus the same aspect and eliminate
@@ -441,7 +449,7 @@ Tactic HallsOfOrigination(PlayerbotAI* ai)
 
     if (instance->GetBossState(Isiset) == IN_PROGRESS)
         if (Creature* boss = instance->GetCreature(Isiset))
-            return ConstructOfMagic(bot, boss);
+            return ConstructOfMagic(ai, boss);
 
     if (instance->GetBossState(Ammunae) == IN_PROGRESS)
         if (Creature* boss = instance->GetCreature(Ammunae))

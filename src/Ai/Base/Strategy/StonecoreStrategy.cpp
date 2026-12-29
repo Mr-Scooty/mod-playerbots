@@ -44,8 +44,10 @@ enum StonecoreSpells
     Charging         = 81828,
     FallingRock      = 80654,
     GroundSlam       = 78903,
+    Bulwark          = 78939,
     SpikeShield      = 78835,
     Shatter          = 78807,
+    Enrage           = 80467,
     EnergyShield     = 79050,
     SeismicShard     = 80511,
     ForceGrip        = 79351,
@@ -56,8 +58,9 @@ enum StonecoreSpells
     Flay             = 79922
 };
 
-Tactic DodgeShatter(Player* bot, Creature* boss)
+Tactic HandleOzruk(PlayerbotAI* ai, Creature* boss)
 {
+    Player* bot = ai->GetBot();
     // Melee need a head start to get beyond 15 yards before the cast lands.
     Aura* shield = boss->GetAura(SpikeShield);
     if (Casting(boss) == Shatter || (shield && shield->GetDuration() <= 1200))
@@ -76,7 +79,7 @@ Tactic DodgeShatter(Player* bot, Creature* boss)
         return Avoid(bot, { { boss->GetPosition(), 11.0f } });
     }
 
-    return {};
+    return DispelBossAura(ai, boss, { Bulwark, Enrage });
 }
 
 Tactic DodgeCorborus(Player* bot, Creature* boss)
@@ -190,7 +193,7 @@ Tactic Stonecore(PlayerbotAI* ai)
 
     if (instance->GetBossState(Ozruk) == IN_PROGRESS)
         if (Creature* boss = instance->GetCreature(Ozruk))
-            return DodgeShatter(bot, boss);
+            return HandleOzruk(ai, boss);
 
     if (instance->GetBossState(Slabhide) == IN_PROGRESS)
     {

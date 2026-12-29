@@ -16,6 +16,7 @@
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
 #include "Spell.h"
+#include "SpellAuras.h"
 #include "SpellMgr.h"
 #include "Vehicle.h"
 
@@ -186,6 +187,45 @@ Tactic CastAvailable(PlayerbotAI* ai, Unit* target, std::initializer_list<uint32
 
         if (ai->CanCastSpell(id, target))
             return { Response::Cast, {}, target->GetGUID(), id };
+    }
+
+    return {};
+}
+
+Tactic DispelBossAura(PlayerbotAI* ai, Creature* boss, std::initializer_list<uint32> auras,
+    std::vector<Hazard> const& hazards)
+{
+    Player* bot = ai->GetBot();
+    for (uint32 id : auras)
+    {
+        Aura const* aura = boss->GetAura(id);
+        if (!aura || !bot->IsValidAttackTarget(boss))
+            continue;
+
+        // Tranquilizing Shot cannot fire in melee. Large bosses such as
+        // Lockmaw can put a hunter inside that limit even at 14 yards.
+        if (bot->HasSpell(19801) && boss->GetVictim() != bot && bot->IsWithinMeleeRange(boss))
+        {
+            std::vector<Hazard> avoid = hazards;
+            avoid.push_back({ boss->GetPosition(), bot->GetMeleeRange(boss) + 2.0f });
+            return Avoid(bot, avoid);
+        }
+
+        SpellInfo const* info = aura->GetSpellInfo();
+        Tactic dispel;
+        if (info->Dispel == DISPEL_ENRAGE)
+            dispel = CastAvailable(ai, boss, { 19801, 2908, 5938 }); // Tranquilizing Shot, Soothe, Shiv
+        else if (info->Dispel == DISPEL_MAGIC)
+        {
+            // Mages can steal Elementium Bulwark, but none of the Veil of Sky ranks.
+            if (!info->HasAttribute(SPELL_ATTR4_CANNOT_BE_STOLEN) && bot->HasSpell(30449))
+                dispel = CastAvailable(ai, boss, { 30449 });
+            else
+                dispel = CastAvailable(ai, boss, { 370, 527, 19801 }); // Purge, Dispel Magic, Tranquilizing Shot
+        }
+
+        if (dispel.response != Response::None)
+            return dispel;
     }
 
     return {};
