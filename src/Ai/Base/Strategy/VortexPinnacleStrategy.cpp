@@ -226,11 +226,15 @@ Tactic Shelter(Player* bot, Creature* boss)
         return TakeCover(bot, { x / 3.0f, y / 3.0f, z / 3.0f });
     }
 
-    if (!IsTank(bot) && !IsHealer(bot))
-        if (Creature* star = FindEnemy(bot, SkyfallStar, 55.0f))
+    // Leave distant stars to ranged DPS. Chasing one to the rim can
+    // put a melee player too far from the next grounding field.
+    if (IsHealer(bot))
+        return {};
+    if (!IsTank(bot))
+        if (Creature* star = FindEnemy(bot, SkyfallStar, PlayerbotAI::IsRanged(bot) ? 45.0f : 10.0f))
             return Tactic::Focus(star);
 
-    return {};
+    return bot->IsValidAttackTarget(boss) ? Tactic::Focus(boss) : Tactic{};
 }
 
 Position const FirstRamp = { -1032.0f, 484.0f, 700.0f };

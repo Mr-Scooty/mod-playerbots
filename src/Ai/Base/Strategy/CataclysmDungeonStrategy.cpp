@@ -164,7 +164,8 @@ public:
 
         if (escaping || tactic.response == Response::Hold)
             if ((dynamic_cast<MovementAction*>(action) && !dynamic_cast<AttackAction*>(action)) ||
-                name == "charge" || name == "intercept" || name == "feral charge - cat" || name == "shadowstep")
+                name == "charge" || name == "intercept" || name == "feral charge - cat" || name == "shadowstep" ||
+                name == "blink" || name == "disengage" || name == "heroic leap")
                 return 0.0f;
 
         return 1.0f;
