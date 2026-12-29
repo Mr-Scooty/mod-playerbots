@@ -34,15 +34,21 @@ enum GrimBatolData
 enum GrimBatolCreatures
 {
     BatteredRedDrake       = 39294,
+    CrimsonborneSeer       = 39405,
     TroggDweller           = 39450,
+    AzureborneSeer         = 39855,
     MalignantTrogg         = 39984,
     BlitzStalker           = 40040,
     CaveIn                 = 40228,
+    CrimsonborneSeer2      = 40290,
+    AzureborneSeer2        = 40291,
     InvocationOfFlame      = 40355,
     FlamingSpirit          = 40357,
     SeepingTwilight        = 40365,
     GaleEye                = 40567,
     Corruptor              = 40600,
+    EmpoweringFlames       = 41045,
+    Fissure                = 41091,
     Net                    = 42570,
     SkardynTrogg           = 45467
 };
@@ -57,12 +63,26 @@ enum GrimBatolSpells
     InvocationDamage       = 75232,
     BurningShadowbolt      = 75245,
     ValionasFlame          = 75321,
+    SiphonEssence          = 75755,
     UmbralMending          = 75763,
     FeebleBody             = 75792,
+    AbsorbEarth            = 76004,
+    AbsorbWater            = 76029,
+    AbsorbThunder          = 76095,
     TwilightProtection     = 76303,
+    TwilightShield         = 76314,
+    WarpedTwilight         = 76370,
+    MeatGrinder            = 76411,
+    AzureBlast             = 76620,
+    ConjureTwistedVisage   = 76626,
+    FlameConduit           = 76766,
+    FocusedGeyser          = 76797,
+    Polymorph              = 76826,
     Captured               = 79377,
     BindingShadows         = 79466,
-    FlamingFixate          = 82850
+    UmbralSelfHeal         = 79467,
+    FlamingFixate          = 82850,
+    WaterShell             = 90522
 };
 
 Position const Roost = { -443.0f, -360.0f, 268.5f };
@@ -494,6 +514,93 @@ Tactic DukeOfBelow(PlayerbotAI* ai, Creature* boss)
     return bot->IsValidAttackTarget(boss) ? EngageAdd(bot, boss) : Tactic{};
 }
 
+Tactic TwilightPacks(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    std::vector<Hazard> hazards;
+    bool tank = IsTank(bot);
+
+    // Conduit roots its target and damages allies, not the carrier.
+    for (Group::MemberSlot const& member : bot->GetGroup()->GetMemberSlots())
+        if (Player* ally = bot->GetMap()->GetPlayer(member.guid))
+            if (ally != bot && ally->IsAlive() && ally->HasAura(FlameConduit))
+                hazards.push_back({ ally->GetPosition(), 7.5f });
+
+    std::vector<Creature*> nearby;
+    bot->GetCreatureListWithEntryInGrid(nearby, 0, 40.0f);
+    Creature* seer = nullptr;
+    Creature* geyser = nullptr;
+    bool wait = false;
+    for (Creature* enemy : nearby)
+    {
+        if (!enemy->IsAlive() || std::abs(enemy->GetPositionZ() - bot->GetPositionZ()) > 7.0f)
+            continue;
+
+        if (enemy->GetEntry() == Fissure)
+            hazards.push_back({ enemy->GetPosition(), 4.5f });
+        if (tank && enemy->GetEntry() == EmpoweringFlames)
+            hazards.push_back({ enemy->GetPosition(), 10.0f });
+
+        if (!enemy->IsInCombat() || !bot->IsValidAttackTarget(enemy) || !bot->IsWithinLOSInMap(enemy))
+            continue;
+
+        uint32 spell = Casting(enemy);
+        switch (spell)
+        {
+            case SiphonEssence:
+            case AbsorbEarth:
+            case AbsorbWater:
+            case AbsorbThunder:
+            case TwilightShield:
+            case WarpedTwilight:
+            case AzureBlast:
+            case ConjureTwistedVisage:
+            case FocusedGeyser:
+            case Polymorph:
+            case UmbralSelfHeal:
+            case WaterShell:
+                if (Tactic stop = Interrupt(ai, enemy); stop.response != Response::None)
+                    return stop;
+                break;
+            default:
+                break;
+        }
+
+        if (spell == FocusedGeyser)
+            geyser = enemy;
+        if (spell == AzureBlast || enemy->HasAura(MeatGrinder))
+        {
+            hazards.push_back({ enemy->GetPosition(), spell == AzureBlast ? 10.0f : 7.0f });
+            if (enemy == bot->GetVictim())
+                wait = true;
+        }
+
+        switch (enemy->GetEntry())
+        {
+            case CrimsonborneSeer:
+            case CrimsonborneSeer2:
+            case AzureborneSeer:
+            case AzureborneSeer2:
+                if (!seer || enemy->GetHealthPct() < seer->GetHealthPct())
+                    seer = enemy;
+                break;
+            default:
+                break;
+        }
+    }
+
+    if (geyser)
+        if (Tactic sidestep = StepAside(bot, geyser, float(M_PI) / 6.0f, 25.0f, hazards); sidestep.response == Response::Move)
+            return sidestep;
+
+    if (Tactic dodge = Avoid(bot, hazards); dodge.response != Response::None)
+        return dodge;
+
+    if (seer && !tank && !IsHealer(bot))
+        return Tactic::Focus(seer);
+
+    return wait ? Tactic::Hold() : Tactic{};
+}
 }
 
 Tactic GrimBatol(PlayerbotAI* ai)
@@ -522,6 +629,9 @@ Tactic GrimBatol(PlayerbotAI* ai)
         if (Creature* boss = instance->GetCreature(Erudax))
             return DukeOfBelow(ai, boss);
 
-    return AtRoost(ai);
+    if (Tactic ride = AtRoost(ai); ride.response != Response::None)
+        return ride;
+
+    return bot->IsInCombat() ? TwilightPacks(ai) : Tactic{};
 }
 }
