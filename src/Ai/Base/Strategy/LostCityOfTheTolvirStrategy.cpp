@@ -3,14 +3,16 @@
  * and/or modify it under version 3 of the License, or (at your option), any later version.
  */
 
-
 #include "CataclysmDungeonStrategy.h"
 
 #include "Creature.h"
+#include "Group.h"
 #include "InstanceScript.h"
+#include "Map.h"
 #include "MotionMaster.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
+#include <cmath>
 
 namespace CataclysmDungeons
 {
@@ -57,6 +59,10 @@ enum LostCitySpells
     VenomousRage        = 81706,
     Darkness            = 82139,
     Repentance          = 82320,
+    FiftyLashings       = 82506,
+    PlagueOfAges        = 82622,
+    PlagueFirstLeap     = 82637,
+    PlagueSecondLeap    = 82640,
     WailingWinds        = 83089,
     ArmedMine           = 83111,
     ShockwaveVisual     = 83127,
@@ -179,8 +185,9 @@ Tactic LockmawAndAugh(PlayerbotAI* ai, Creature* boss)
     return boss && bot->IsValidAttackTarget(boss) ? Tactic::Focus(boss) : Tactic{};
 }
 
-Tactic HighProphet(Player* bot, InstanceScript* instance, Creature* boss)
+Tactic HighProphet(PlayerbotAI* ai, InstanceScript* instance, Creature* boss)
 {
+    Player* bot = ai->GetBot();
     std::vector<Hazard> hazards;
     AddHazards(bot, hazards, HeavensFury, 6.0f);
     bool banished = bot->HasAura(Darkness);
@@ -190,29 +197,70 @@ Tactic HighProphet(Player* bot, InstanceScript* instance, Creature* boss)
     if (Tactic avoid = Avoid(bot, hazards); avoid.response == Response::Move)
         return avoid;
 
-    if (IsHealer(bot))
+    bool healer = IsHealer(bot);
+    if (!banished)
+    {
+        // Plague of Ages and both leaps are diseases. Cover them even if
+        // the player with Cleanse is assigned to damage or tanking.
+        if (bot->HasSpell(528) || bot->HasSpell(4987))
+            for (Group::MemberSlot const& member : bot->GetGroup()->GetMemberSlots())
+                if (Player* ally = bot->GetMap()->GetPlayer(member.guid))
+                    if (ally->IsAlive() && (ally->HasAura(PlagueOfAges) || ally->HasAura(PlagueFirstLeap) ||
+                        ally->HasAura(PlagueSecondLeap)))
+                        if (Tactic cure = CastAvailable(ai, ally, { 528, 4987 }); cure.response != Response::None)
+                            return cure;
+
+        if (IsTank(bot) && boss->GetVictim() == bot && boss->HasAura(FiftyLashings))
+            if (Tactic defend = TankCooldown(ai, bot->HealthBelowPct(50)); defend.response != Response::None)
+                return defend;
+
+        return !healer && bot->IsValidAttackTarget(boss) ? Tactic::Focus(boss) : Tactic{};
+    }
+
+    Creature* harbinger = instance->GetCreature(Harbinger);
+    if (!harbinger || !harbinger->IsAlive() || !bot->IsValidAttackTarget(harbinger))
+        return Tactic::Hold();
+
+    if (Tactic haste = PartyHaste(ai); haste.response != Response::None)
+        return haste;
+
+    bool tank = IsTank(bot);
+    bool ranged = healer || PlayerbotAI::IsRanged(bot);
+    if (tank && harbinger->GetVictim() && harbinger->GetVictim() != bot)
+        if (Tactic taunt = CastAvailable(ai, harbinger, { 355, 6795, 56222, 62124 }); taunt.response != Response::None)
+            return taunt;
+
+    // Repentance throws the party to opposite sides of Hallowed Ground.
+    // Follow its perimeter in short chords instead of repeatedly charging
+    // straight into the 13-yard circle and then fleeing it.
+    if (!tank && bot->GetExactDist2d(harbinger) > (ranged ? 23.0f : 6.0f) && harbinger->GetExactDist2d(boss) > 12.0f)
+    {
+        float angle = boss->GetAngle(bot);
+        float delta = std::remainder(boss->GetAngle(harbinger) - angle, 2.0f * float(M_PI));
+        if (std::abs(delta) > 0.7f)
+        {
+            angle += std::copysign(0.7f, delta);
+            Position next = { boss->GetPositionX() + 19.0f * std::cos(angle),
+                              boss->GetPositionY() + 19.0f * std::sin(angle), boss->GetPositionZ() };
+            if (Tactic move = PositionAt(bot, next); move.response == Response::Move)
+                return move;
+        }
+    }
+
+    if (healer)
         return {};
 
-    if (!banished)
-        return bot->IsValidAttackTarget(boss) ? Tactic::Focus(boss) : Tactic{};
-
-    // The fragments have no victim. Kill them before they can merge,
-    // but keep the Harbinger following the tank out of Hallowed Ground.
-    if (!IsTank(bot))
-        if (Creature* soul = bot->FindNearestCreature(SoulFragment, 40.0f))
+    // Ranged players handle distant fragments. Melee can intercept nearby
+    // ones without leaving the phoenix to run back across the middle.
+    if (!tank)
+        if (Creature* soul = bot->FindNearestCreature(SoulFragment, ranged ? 35.0f : 8.0f))
             if (bot->IsValidAttackTarget(soul) && bot->IsWithinLOSInMap(soul) && soul->GetExactDist2d(boss) > 13.0f)
                 return Tactic::Focus(soul);
 
-    if (Creature* harbinger = instance->GetCreature(Harbinger))
-        if (harbinger->IsAlive() && bot->IsValidAttackTarget(harbinger))
-        {
-            if (harbinger->GetExactDist2d(boss) < 13.0f && bot->GetVictim() == harbinger)
-                return Tactic::Hold();
+    if (harbinger->GetExactDist2d(boss) < 13.0f && bot->GetVictim() == harbinger)
+        return Tactic::Hold();
 
-            return Tactic::Focus(harbinger);
-        }
-
-    return Tactic::Hold();
+    return Tactic::Focus(harbinger);
 }
 
 Tactic LordOfTheSouthWind(PlayerbotAI* ai, InstanceScript* instance, Creature* boss)
@@ -231,6 +279,17 @@ Tactic LordOfTheSouthWind(PlayerbotAI* ai, InstanceScript* instance, Creature* b
     Tactic avoid = Avoid(bot, hazards, &Platform, 32.0f);
     if (avoid.response == Response::Move)
         return avoid;
+
+    // Minions cast Chain Lightning throughout both stages. Ranged damage
+    // can finish one before it depletes without drawing the tank off a Servant.
+    if (Creature* minion = FindEnemy(bot, MinionOfSiamat, 45.0f))
+    {
+        if (Tactic stop = Interrupt(ai, minion); stop.response != Response::None)
+            return stop;
+        if (!IsTank(bot) && !IsHealer(bot) && PlayerbotAI::IsRanged(bot) &&
+            bot->GetDistance(minion) < 30.0f && minion->HealthAbovePct(15) && boss->HealthAbovePct(15))
+            return Tactic::Focus(minion);
+    }
 
     if (boss->HasAura(DeflectingWinds))
     {
@@ -251,10 +310,6 @@ Tactic LordOfTheSouthWind(PlayerbotAI* ai, InstanceScript* instance, Creature* b
 
                     return Tactic::Focus(servant);
                 }
-
-        if (Creature* minion = FindEnemy(bot, MinionOfSiamat, 35.0f))
-            if (Tactic stop = Interrupt(ai, minion); stop.response != Response::None)
-                return stop;
     }
 
     if (avoid.response == Response::Hold || IsHealer(bot))
@@ -302,7 +357,7 @@ Tactic LostCityOfTheTolvir(PlayerbotAI* ai)
 
     if (instance->GetBossState(Barim) == IN_PROGRESS)
         if (Creature* boss = instance->GetCreature(Barim))
-            return HighProphet(bot, instance, boss);
+            return HighProphet(ai, instance, boss);
 
     bool engaged = instance->GetBossState(Siamat) == IN_PROGRESS;
     if (Tactic ride = FollowWindTunnel(ai, engaged); ride.response != Response::None)
