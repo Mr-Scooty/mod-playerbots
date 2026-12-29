@@ -5,6 +5,7 @@
 
 #include "CataclysmDungeonStrategy.h"
 
+#include "CheckMountStateAction.h"
 #include "GameObject.h"
 #include "GenericSpellActions.h"
 #include "Group.h"
@@ -15,6 +16,7 @@
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
 #include "Spell.h"
+#include "Vehicle.h"
 
 namespace CataclysmDungeons
 {
@@ -39,7 +41,7 @@ Tactic ChooseTactic(PlayerbotAI* ai)
 {
     Player* bot = ai->GetBot();
     if (!bot->IsAlive() || !bot->IsInWorld() || !bot->GetGroup() || !bot->FindMap() ||
-        bot->GetMap()->IsHeroic() || bot->IsBeingTeleported() || (bot->GetVehicle() && bot->GetMapId() != 755))
+        bot->GetMap()->IsHeroic() || bot->IsBeingTeleported() || (bot->GetVehicle() && bot->GetMapId() != 755 && bot->GetMapId() != 670))
         return {};
 
     switch (bot->GetMapId())
@@ -48,6 +50,8 @@ Tactic ChooseTactic(PlayerbotAI* ai)
             return HallsOfOrigination(ai);
         case 657:
             return VortexPinnacle(ai);
+        case 670:
+            return GrimBatol(ai);
         case 725:
             return Stonecore(bot);
         case 755:
@@ -73,8 +77,9 @@ public:
 
         Tactic const& tactic = trigger->GetTactic();
         // Facing and attack actions can replace the spline in mid-air.
-        if (tactic.response == Response::Hold &&
-            (bot->GetVehicle() || bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE))
+        if (tactic.response == Response::VehicleCast || tactic.response == Response::Land ||
+            (tactic.response == Response::Hold &&
+             (bot->GetVehicle() || bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE)))
             return 0.0f;
 
         std::string const name = action->getName();
@@ -253,6 +258,8 @@ bool EncounterTrigger::IsActive()
         case Response::UseObject:
         case Response::Interrupt:
         case Response::SpellClick:
+        case Response::VehicleCast:
+        case Response::Land:
             return true;
         case Response::JumpDown:
         case Response::Move:
@@ -317,6 +324,14 @@ bool EncounterAction::Execute(Event /*event*/)
             bot->GetMotionMaster()->MoveJumpWithGravity(tactic.point, bot->GetExactDist(tactic.point) / time, Movement::gravity);
             return true;
         }
+        case Response::VehicleCast:
+            if (Creature* mount = bot->GetVehicleCreatureBase())
+                if (mount->GetGUID() == tactic.target && mount->GetVehicleKit()->GetPassenger(0) == bot && mount->HasSpell(tactic.spellId))
+                    return mount->CastSpell(tactic.point, tactic.spellId) == SPELL_CAST_OK;
+            return false;
+        case Response::Land:
+            CheckMountStateAction::CompleteDismount(bot);
+            return true;
         case Response::SpellClick:
             if (Creature* npc = bot->GetNPCIfCanInteractWith(tactic.target, UNIT_NPC_FLAG_SPELLCLICK))
             {

@@ -26,6 +26,8 @@ enum class Response
     Hold,
     Focus,
     SpellClick,
+    VehicleCast,
+    Land,
     UseObject,
     JumpDown,
     TurnAway,
@@ -65,6 +67,7 @@ Tactic Avoid(Player* bot, std::vector<Hazard> const& hazards, Position const* ce
 Tactic PositionAt(Player* bot, Position const& dest, float tolerance = 1.5f);
 Tactic Interrupt(PlayerbotAI* ai, Unit* caster);
 bool UpdateMakersLift(PlayerbotAI* ai);
+Tactic GrimBatol(PlayerbotAI* ai);
 Tactic HallsOfOrigination(PlayerbotAI* ai);
 Tactic LostCityOfTheTolvir(PlayerbotAI* ai);
 Tactic Stonecore(Player* bot);
