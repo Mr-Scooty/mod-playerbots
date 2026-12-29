@@ -52,6 +52,7 @@ enum PinnacleSpells
     GroundingField      = 87726,
     SlipstreamEnter     = 84965,
     SlipstreamTransit   = 85063,
+    HandOfProtection    = 87772,
     GreaterHeal         = 87779,
     LightningLash       = 87762,
     Cloudburst          = 88170,
@@ -307,6 +308,7 @@ Tactic PinnaclePacks(PlayerbotAI* ai)
     std::vector<Hazard> hazards;
     Creature* adept = nullptr;
     Creature* protectedEnemy = nullptr;
+    Creature* warded = nullptr;
     Creature* caster = nullptr;
     bool wait = false;
     for (Creature* enemy : pack)
@@ -335,6 +337,9 @@ Tactic PinnaclePacks(PlayerbotAI* ai)
         else if (enemy->GetEntry() == TempleAdept && (!adept || enemy->GetHealthPct() < adept->GetHealthPct()))
             adept = enemy;
 
+        if (enemy->HasAura(HandOfProtection))
+            warded = enemy;
+
         uint32 spell = Casting(enemy);
         if (spell == GreaterHeal)
         {
@@ -355,6 +360,10 @@ Tactic PinnaclePacks(PlayerbotAI* ai)
     if (protectedEnemy)
         if (Tactic pull = LeavePyramid(bot, protectedEnemy); pull.response != Response::None)
             return pull;
+
+    if (warded)
+        if (Tactic purge = DispelBossAura(ai, warded, { HandOfProtection }, hazards); purge.response != Response::None)
+            return purge;
 
     // Stay on the cleared side once the aura fades. Following the leader
     // straight back through the pyramid would shield the same pack again.
