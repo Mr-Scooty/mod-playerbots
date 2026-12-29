@@ -15,6 +15,7 @@
 #include "Player.h"
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
+#include "SpellAuras.h"
 #include "Transport.h"
 #include "WorldSession.h"
 
@@ -37,6 +38,7 @@ enum HallsSpells
 {
     ShieldOfLight       = 74938,
     ReverberatingHymn   = 75322,
+    DivineReckoning     = 75592,
     VeilOfSky           = 74133,
     VeilOfSkyTwo        = 74372,
     VeilOfSkyThree      = 74373,
@@ -46,6 +48,127 @@ enum HallsSpells
     Tranquility         = 75940,
     AntiMagicPrison     = 76903
 };
+
+constexpr uint32 PitViper = 39444;
+Position const AnhuurPlatform = { -641.0f, 336.0f, 77.8f };
+Position const AnhuurBridge = { -641.0f, 371.0f, 81.7f };
+Position const AnhuurSteps = { -641.0f, 351.0f, 78.0f };
+
+bool RunnersOnStairs(Player* bot)
+{
+    for (Group::MemberSlot const& member : bot->GetGroup()->GetMemberSlots())
+        if (Player* player = bot->GetMap()->GetPlayer(member.guid))
+            if (player != bot && player->IsAlive() && player->IsInCombat() && !IsHealer(player) && !IsTank(player) &&
+                player->GetExactDist2d(AnhuurPlatform) < 90.0f &&
+                (player->GetPositionZ() < 72.0f || player->GetPositionY() > 365.0f))
+                return true;
+
+    return false;
+}
+
+Tactic HandleReckoning(PlayerbotAI* ai, std::vector<Hazard>& hazards)
+{
+    Player* bot = ai->GetBot();
+    for (Group::MemberSlot const& member : bot->GetGroup()->GetMemberSlots())
+    {
+        Player* marked = bot->GetMap()->GetPlayer(member.guid);
+        if (!marked || !marked->IsAlive())
+            continue;
+
+        Aura* reckoning = marked->GetAura(DivineReckoning);
+        if (!reckoning)
+            continue;
+
+        // The siphon heals Anhuur fivefold for each nearby target.
+        if (Tactic dispel = DispelAlly(ai, marked); dispel.response != Response::None)
+            return dispel;
+
+        if (marked != bot && reckoning->GetDuration() <= 4000 && bot->GetExactDist(marked) < 18.0f)
+            hazards.push_back({ marked->GetPosition(), 16.0f });
+    }
+    return {};
+}
+
+Tactic FightVipers(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    std::vector<Creature*> vipers;
+    bot->GetCreatureListWithEntryInGrid(vipers, PitViper, 14.0f);
+    Creature* target = nullptr;
+    Player* ally = nullptr;
+    uint32 nearby = 0;
+    for (Creature* viper : vipers)
+    {
+        if (!viper->IsAlive() || !viper->IsInCombat() || viper->GetExactDist(AnhuurSteps) > 15.0f ||
+            !bot->IsValidAttackTarget(viper) || !bot->IsWithinLOSInMap(viper))
+            continue;
+
+        // Finish the wounded ones as a group. Only count those already
+        // inside the radius of a point-blank attack for area damage.
+        if (!target || viper->GetHealth() < target->GetHealth())
+            target = viper;
+        if (bot->GetExactDist(viper) < 8.0f)
+        {
+            ++nearby;
+            if (Unit* victim = viper->GetVictim(); victim && victim != bot)
+                if (Player* player = victim->ToPlayer(); player && player->GetGroup() == bot->GetGroup())
+                    ally = player;
+        }
+    }
+
+    if (!target)
+        return {};
+
+    if (IsTank(bot))
+    {
+        if (ally)
+        {
+            if (Tactic protect = CastAvailable(ai, ally, { 31789 }); protect.response != Response::None)
+                return protect;
+            if (nearby >= 3)
+                if (Tactic taunt = CastAvailable(ai, bot, { 1161, 5209 }); taunt.response != Response::None)
+                    return taunt;
+        }
+        if (nearby >= 2)
+            return CastAvailable(ai, bot, { 6343, 77758, 779, 48721, 26573, 2812 });
+        return {};
+    }
+
+    if (nearby >= 3)
+        if (Tactic aoe = CastAvailable(ai, bot, { 51723, 1449, 48721, 2812 }); aoe.response != Response::None)
+            return aoe;
+    return Tactic::Focus(target);
+}
+
+Tactic LeavePit(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    uint32 attackers = 0;
+    for (Unit* enemy : bot->getAttackers())
+        if (enemy->GetEntry() == PitViper)
+            ++attackers;
+
+    // A runner can have a whole pack on its back out of healing range.
+    // Use escapes and instant defensives without stopping to fight.
+    if (attackers)
+    {
+        if (bot->HasSpell(122) && FindEnemy(bot, PitViper, 9.0f))
+            if (Tactic root = CastAvailable(ai, bot, { 122 }); root.response != Response::None)
+                return root;
+
+        if (Tactic escape = CastAvailable(ai, bot, { 2983, 1850 }); escape.response != Response::None)
+            return escape;
+
+        if (attackers >= 3 && !bot->HasAura(11426) && !bot->HasAura(74001))
+            if (Tactic shield = CastAvailable(ai, bot, { 74001, 11426, 22812, 498, 48792, 30823 }); shield.response != Response::None)
+                return shield;
+
+        if (bot->HealthBelowPct(60))
+            if (Tactic defend = CastAvailable(ai, bot, { 31224, 19263, 47585 }); defend.response != Response::None)
+                return defend;
+    }
+    return Tactic::Move(AnhuurSteps);
+}
 
 bool ActiveBeacon(GameObject* beacon)
 {
@@ -122,15 +245,84 @@ Tactic TempleGuardian(PlayerbotAI* ai, Creature* boss)
     {
         if (Tactic interrupt = Interrupt(ai, boss); interrupt.response != Response::None)
             return interrupt;
-    }
 
-    // Let the navmesh take runners back by the stairs.
-    if (bot->GetPositionZ() < 72.0f)
-        return Tactic::Move({ -641.0f, 336.0f, 77.8f });
+        // Stay on Anhuur while waiting for rage or an interrupt cooldown.
+        // Chasing a viper back up the bridge can put Pummel out of reach.
+        if (IsTank(bot))
+        {
+            if (!bot->IsWithinMeleeRange(boss))
+                return PositionAt(bot, *boss);
+            if (bot->GetVictim() != boss && bot->IsValidAttackTarget(boss))
+                return Tactic::Focus(boss);
+            return Tactic::Hold();
+        }
+    }
 
     std::vector<Hazard> hazards;
     AddHazards(bot, hazards, 40283, 5.0f); // Burning Light
-    return Avoid(bot, hazards);
+    if (Tactic dispel = HandleReckoning(ai, hazards); dispel.response != Response::None)
+        return dispel;
+    if (Tactic dodge = Avoid(bot, hazards, &AnhuurPlatform, 24.0f, 5.0f); dodge.response != Response::None)
+        return dodge;
+
+    // From the altar the runners go out of healing range halfway up the
+    // stairs. The middle of the bridge covers both landings and the tank.
+    if (IsHealer(bot))
+    {
+        // A heal can pull the entire pack. Bring it to the tank as soon
+        // as the vipers reach the bridge, even if one runner is behind.
+        Creature* viper = FindEnemy(bot, PitViper, 26.0f);
+        if (viper && bot->GetPositionZ() > 72.0f && viper->GetPositionZ() > 72.0f &&
+            (viper->GetPositionY() < 382.0f || viper->GetVictim() == bot))
+        {
+            if (bot->GetExactDist2d(AnhuurSteps) > 3.0f)
+                return Tactic::Dodge(AnhuurSteps);
+            return Tactic::Hold();
+        }
+        if (boss->HasAura(ShieldOfLight) || RunnersOnStairs(bot))
+        {
+            if (bot->GetExactDist2d(AnhuurBridge) > 3.0f)
+                return Tactic::Move(AnhuurBridge);
+            return Tactic::Hold();
+        }
+    }
+
+    if (IsTank(bot))
+    {
+        if (boss->HasAura(ShieldOfLight))
+            return bot->IsWithinMeleeRange(boss) ? Tactic::Hold() : PositionAt(bot, *boss);
+
+        // Meet the vipers coming down the bridge without chasing them all
+        // the way to the top of the stairs with Anhuur in tow.
+        if (bot->GetExactDist2d(AnhuurPlatform) > 20.0f)
+            return Tactic::Move(AnhuurSteps);
+        if (Tactic protect = FightVipers(ai); protect.response != Response::None)
+            return protect;
+        if (boss->GetVictim() == bot && RunnersOnStairs(bot))
+        {
+            if (bot->GetExactDist2d(AnhuurSteps) > 2.0f)
+                return Tactic::Move(AnhuurSteps);
+            if (!bot->GetVictim() && bot->IsWithinMeleeRange(boss) && bot->IsValidAttackTarget(boss))
+                return Tactic::Focus(boss);
+            return Tactic::Hold();
+        }
+    }
+
+    // The stairs reach platform height on the far side of the pit. Finish
+    // crossing the bridge before turning to fight the vipers in heal range.
+    if (bot->GetPositionZ() < 72.0f || bot->GetExactDist2d(AnhuurPlatform) > 26.0f)
+        return LeavePit(ai);
+
+    if (!IsHealer(bot) && !IsTank(bot))
+        if (Tactic viper = FightVipers(ai); viper.response != Response::None)
+            return viper;
+
+    // Target selection can still point to a dead viper or to Anhuur's
+    // shield. Restart attacks as soon as a valid target is available.
+    if (!bot->GetVictim() && !IsHealer(bot) && !boss->HasAura(ShieldOfLight) && bot->IsValidAttackTarget(boss))
+        return Tactic::Focus(boss);
+
+    return {};
 }
 
 // Neither a Water Bubble nor an energizing Seedling Pod needs a victim.

@@ -204,6 +204,36 @@ Tactic CastAvailable(PlayerbotAI* ai, Unit* target, std::initializer_list<uint32
     return {};
 }
 
+Tactic DispelAlly(PlayerbotAI* ai, Player* target)
+{
+    // A priest can always dispel magic on themselves. Removing a harmful
+    // magic effect on an ally requires the appropriate talent or passive.
+    Player* bot = ai->GetBot();
+    switch (bot->getClass())
+    {
+        case CLASS_PRIEST:
+            if (bot == target || bot->HasAura(33167)) // Absolution
+                return CastAvailable(ai, target, { 527 });
+            break;
+        case CLASS_DRUID:
+            if (bot->HasAura(88423)) // Nature's Cure
+                return CastAvailable(ai, target, { 2782 });
+            break;
+        case CLASS_PALADIN:
+            if (bot->HasAura(53551)) // Sacred Cleansing
+                return CastAvailable(ai, target, { 4987 });
+            break;
+        case CLASS_SHAMAN:
+            if (bot->HasAura(77130)) // Improved Cleanse Spirit
+                return CastAvailable(ai, target, { 51886 });
+            break;
+        default:
+            break;
+    }
+
+    return {};
+}
+
 Tactic DispelBossAura(PlayerbotAI* ai, Creature* boss, std::initializer_list<uint32> auras,
     std::vector<Hazard> const& hazards)
 {

@@ -74,6 +74,7 @@ Tactic StepAside(Player* bot, Creature* source, float arc, float range, std::vec
 Tactic PositionAt(Player* bot, Position const& dest, float tolerance = 1.5f);
 Tactic TakeCover(Player* bot, Position const& dest, float tolerance = 1.5f);
 Tactic CastAvailable(PlayerbotAI* ai, Unit* target, std::initializer_list<uint32> spells);
+Tactic DispelAlly(PlayerbotAI* ai, Player* target);
 Tactic DispelBossAura(PlayerbotAI* ai, Creature* boss, std::initializer_list<uint32> auras,
     std::vector<Hazard> const& hazards = {});
 Tactic Interrupt(PlayerbotAI* ai, Unit* caster);
