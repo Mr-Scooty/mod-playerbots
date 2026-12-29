@@ -6,6 +6,7 @@
 #ifndef _PLAYERBOT_TRIGGERCONTEXT_H
 #define _PLAYERBOT_TRIGGERCONTEXT_H
 
+#include "BlackrockCavernsStrategy.h"
 #include "CureTriggers.h"
 #include "FishingTriggers.h"
 #include "GenericTriggers.h"
@@ -87,6 +88,7 @@ public:
         creators["has nearest adds"] = &TriggerContext::has_nearest_adds;
         creators["enemy player near"] = &TriggerContext::enemy_player_near;
 
+        creators["karsh armor"] = &TriggerContext::karsh_armor;
         creators["tank assist"] = &TriggerContext::TankAssist;
         creators["lose aggro"] = &TriggerContext::LoseAggro;
         creators["has aggro"] = &TriggerContext::HasAggro;
@@ -245,6 +247,7 @@ public:
     }
 
 private:
+    static Trigger* karsh_armor(PlayerbotAI* botAI) { return new KarshArmorTrigger(botAI); }
     static Trigger* give_food(PlayerbotAI* botAI) { return new GiveFoodTrigger(botAI); }
     static Trigger* give_water(PlayerbotAI* botAI) { return new GiveWaterTrigger(botAI); }
     static Trigger* no_rti(PlayerbotAI* botAI) { return new NoRtiTrigger(botAI); }

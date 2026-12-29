@@ -6,6 +6,7 @@
 #ifndef _PLAYERBOT_ACTIONCONTEXT_H
 #define _PLAYERBOT_ACTIONCONTEXT_H
 
+#include "BlackrockCavernsStrategy.h"
 #include "AddLootAction.h"
 #include "AttackAction.h"
 #include "ShareQuestAction.h"
@@ -99,6 +100,7 @@ public:
         creators["flee with pet"] = &ActionContext::flee_with_pet;
         creators["avoid aoe"] = &ActionContext::avoid_aoe;
         creators["combat formation move"] = &ActionContext::combat_formation_move;
+        creators["position karsh"] = &ActionContext::position_karsh;
         creators["tank face"] = &ActionContext::tank_face;
         creators["rear flank"] = &ActionContext::rear_flank;
         creators["disperse set"] = &ActionContext::disperse_set;
@@ -279,6 +281,7 @@ public:
     }
 
 private:
+    static Action* position_karsh(PlayerbotAI* botAI) { return new PositionKarshAction(botAI); }
     static Action* give_water(PlayerbotAI* botAI) { return new GiveWaterAction(botAI); }
     static Action* give_food(PlayerbotAI* botAI) { return new GiveFoodAction(botAI); }
     static Action* ra(PlayerbotAI* botAI) { return new RemoveAuraAction(botAI); }

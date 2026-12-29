@@ -6,6 +6,7 @@
 #ifndef _PLAYERBOT_STRATEGYCONTEXT_H
 #define _PLAYERBOT_STRATEGYCONTEXT_H
 
+#include "BlackrockCavernsStrategy.h"
 #include "AggressiveStrategy.h"
 #include "AttackEnemyPlayersStrategy.h"
 #include "BattlegroundStrategy.h"
@@ -120,6 +121,7 @@ public:
         creators["guild"] = &StrategyContext::guild;
         creators["grind"] = &StrategyContext::grind;
         creators["avoid aoe"] = &StrategyContext::avoid_aoe;
+        creators["blackrock caverns"] = &StrategyContext::blackrock_caverns;
         creators["tank face"] = &StrategyContext::tank_face;
         creators["move random"] = &StrategyContext::move_random;
         creators["formation"] = &StrategyContext::combat_formation;
@@ -132,6 +134,7 @@ public:
     }
 
 private:
+    static Strategy* blackrock_caverns(PlayerbotAI* botAI) { return new BlackrockCavernsStrategy(botAI); }
     static Strategy* behind(PlayerbotAI* botAI) { return new SetBehindCombatStrategy(botAI); }
     static Strategy* ranged(PlayerbotAI* botAI) { return new RangedCombatStrategy(botAI); }
     static Strategy* close(PlayerbotAI* botAI) { return new MeleeCombatStrategy(botAI); }
