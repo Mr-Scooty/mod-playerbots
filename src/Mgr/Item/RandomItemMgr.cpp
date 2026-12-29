@@ -2532,8 +2532,7 @@ uint32 RandomItemMgr::GetRandomPotion(uint32 level, uint32 effect)
 
 uint32 RandomItemMgr::GetFood(uint32 level, uint32 category)
 {
-    std::initializer_list<uint32> items;
-    std::vector<uint32> food;
+    std::vector<uint32> items;
     if (category == 11)
     {
         if (level < 5)
@@ -2578,10 +2577,9 @@ uint32 RandomItemMgr::GetFood(uint32 level, uint32 category)
             items = {33445};
     }
 
-    food.insert(food.end(), items);
-    if (food.empty())
+    if (items.empty())
         return 0;
-    return food[urand(0, food.size() - 1)];
+    return items[urand(0, items.size() - 1)];
 }
 
 uint32 RandomItemMgr::GetRandomFood(uint32 level, uint32 category)

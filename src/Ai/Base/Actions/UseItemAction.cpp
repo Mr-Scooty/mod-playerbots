@@ -437,7 +437,7 @@ bool UseRandomRecipe::Execute(Event /*event*/)
     bool used = UseItemAction::Execute(Event(name, recipeName));
 
     if (used)
-        botAI->SetNextCheckDelay(3.0 * IN_MILLISECONDS);
+        botAI->SetNextCheckDelay(3 * IN_MILLISECONDS);
 
     return used;
 }

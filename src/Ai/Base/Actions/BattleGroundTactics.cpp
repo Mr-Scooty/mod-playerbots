@@ -73,9 +73,11 @@ Position const AB_GY_CAMPING_ALLIANCE = {1262.627f, 1256.341f, -27.289f, 0.64f};
 // the captains aren't the actual creatures but invisible trigger creatures - they still have correct death state and
 // location (unless they move)
 uint32 const AV_CREATURE_A_CAPTAIN = AV_CPLACE_TRIGGER16;
-uint32 const AV_CREATURE_A_BOSS = AV_CPLACE_MAX + AV_NPC_A_BOSS; // ShatterCore: bosses are static creatures
 uint32 const AV_CREATURE_H_CAPTAIN = AV_CPLACE_TRIGGER18;
-uint32 const AV_CREATURE_H_BOSS = AV_CPLACE_MAX + AV_NPC_H_BOSS;
+
+// GetBGCreature uses the spawn index in BG_AV_StaticCreaturePos for static creatures.
+constexpr uint32 AV_CREATURE_A_BOSS = AV_CPLACE_MAX + 60;  // Vanndar Stormpike
+constexpr uint32 AV_CREATURE_H_BOSS = AV_CPLACE_MAX + 122; // Drek'Thar
 
 Position const AV_CAVE_SPAWN_ALLIANCE = {872.460f, -491.571f, 96.546f, 0.0f};
 Position const AV_CAVE_SPAWN_HORDE = {-1437.127f, -608.382f, 51.185f, 0.0f};
