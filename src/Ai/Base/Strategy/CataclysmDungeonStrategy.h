@@ -7,6 +7,7 @@
 
 #include "AttackAction.h"
 #include "Strategy.h"
+#include <initializer_list>
 
 class CataclysmDungeonStrategy : public Strategy
 {
@@ -31,7 +32,7 @@ enum class Response
     UseObject,
     JumpDown,
     TurnAway,
-    Interrupt
+    Cast
 };
 
 // Trigger checks and action execution can be separated by other AI work.
@@ -65,6 +66,7 @@ Creature* FindEnemy(Player* bot, uint32 entry, float range);
 void AddHazards(Player* bot, std::vector<Hazard>& hazards, uint32 entry, float radius);
 Tactic Avoid(Player* bot, std::vector<Hazard> const& hazards, Position const* center = nullptr, float radius = 0.0f);
 Tactic PositionAt(Player* bot, Position const& dest, float tolerance = 1.5f);
+Tactic CastAvailable(PlayerbotAI* ai, Unit* target, std::initializer_list<uint32> spells);
 Tactic Interrupt(PlayerbotAI* ai, Unit* caster);
 bool UpdateMakersLift(PlayerbotAI* ai);
 Tactic GrimBatol(PlayerbotAI* ai);

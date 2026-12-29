@@ -16,6 +16,7 @@
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
 #include "Spell.h"
+#include "SpellMgr.h"
 #include "Vehicle.h"
 
 namespace CataclysmDungeons
@@ -159,6 +160,37 @@ Tactic Tactic::TurnAway(Unit* caster)
     return { Response::TurnAway, {}, caster->GetGUID() };
 }
 
+Tactic CastAvailable(PlayerbotAI* ai, Unit* target, std::initializer_list<uint32> spells)
+{
+    Player* bot = ai->GetBot();
+    for (uint32 id : spells)
+    {
+        if (!bot->HasSpell(id))
+            continue;
+
+        // CanCastSpell also accepts out-of-range casts and skips their cost.
+        // Don't let a distant melee interrupt or snare block the approach.
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(id);
+        if (!info || !info->RangeEntry)
+            continue;
+        if (info->RangeEntry->Flags & SPELL_RANGE_MELEE)
+        {
+            if (!bot->IsWithinMeleeRange(target))
+                continue;
+        }
+        else if (!bot->IsWithinCombatRange(target, bot->GetSpellMaxRangeForTarget(target, info)))
+            continue;
+
+        if (info->PowerType < MAX_POWERS && bot->GetPower(Powers(info->PowerType)) < info->CalcPowerCost(bot, info->GetSchoolMask()))
+            continue;
+
+        if (ai->CanCastSpell(id, target))
+            return { Response::Cast, {}, target->GetGUID(), id };
+    }
+
+    return {};
+}
+
 Tactic Interrupt(PlayerbotAI* ai, Unit* caster)
 {
     Player* bot = ai->GetBot();
@@ -168,13 +200,8 @@ Tactic Interrupt(PlayerbotAI* ai, Unit* caster)
     if (!cast || !cast->GetSpellInfo()->CanBeInterrupted(caster) || !bot->IsValidAttackTarget(caster))
         return {};
 
-    // Check the player's actual spellbook, range, resources and cooldown.
     // Skull Bash has different entries for Bear and Cat Form.
-    for (uint32 spellId : { 6552, 1766, 47528, 96231, 57994, 2139, 34490, 80964, 80965 })
-        if (bot->HasSpell(spellId) && ai->CanCastSpell(spellId, caster))
-            return { Response::Interrupt, {}, caster->GetGUID(), spellId };
-
-    return {};
+    return CastAvailable(ai, caster, { 6552, 1766, 47528, 96231, 57994, 2139, 34490, 80964, 80965 });
 }
 
 Tactic Tactic::SpellClick(Creature* npc)
@@ -256,7 +283,7 @@ bool EncounterTrigger::IsActive()
             return bot->GetVictim() == nullptr || bot->GetVictim()->GetGUID() != _tactic.target;
         case Response::TurnAway:
         case Response::UseObject:
-        case Response::Interrupt:
+        case Response::Cast:
         case Response::SpellClick:
         case Response::VehicleCast:
         case Response::Land:
@@ -300,7 +327,7 @@ bool EncounterAction::Execute(Event /*event*/)
                 return true;
             }
             return false;
-        case Response::Interrupt:
+        case Response::Cast:
             if (Unit* caster = botAI->GetUnit(tactic.target))
                 return botAI->CastSpell(tactic.spellId, caster);
             return false;

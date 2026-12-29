@@ -35,13 +35,34 @@ enum GrimBatolCreatures
 {
     BatteredRedDrake       = 39294,
     TroggDweller           = 39450,
-    Net                    = 42570
+    MalignantTrogg         = 39984,
+    BlitzStalker           = 40040,
+    CaveIn                 = 40228,
+    InvocationOfFlame      = 40355,
+    FlamingSpirit          = 40357,
+    SeepingTwilight        = 40365,
+    GaleEye                = 40567,
+    Corruptor              = 40600,
+    Net                    = 42570,
+    SkardynTrogg           = 45467
 };
 
 enum GrimBatolSpells
 {
     EngulfingFlames        = 74039,
-    Captured               = 79377
+    GroundSiege            = 74634,
+    Blitz                  = 74670,
+    PersonalPhalanx        = 74908,
+    Encumbered             = 75007,
+    InvocationDamage       = 75232,
+    BurningShadowbolt      = 75245,
+    ValionasFlame          = 75321,
+    UmbralMending          = 75763,
+    FeebleBody             = 75792,
+    TwilightProtection     = 76303,
+    Captured               = 79377,
+    BindingShadows         = 79466,
+    FlamingFixate          = 82850
 };
 
 Position const Roost = { -443.0f, -360.0f, 268.5f };
@@ -199,6 +220,280 @@ Tactic AtRoost(PlayerbotAI* ai)
     return flying && !bot->IsInCombat() ? Tactic::Hold() : Tactic{};
 }
 
+// Both Skardyn and the two later bosses' adds can move past a melee
+// attacker between decisions. Take short steps so a new danger or a change
+// in the add's direction can be handled before the bot crosses the room.
+Tactic EngageAdd(Player* bot, Creature* target)
+{
+    if (bot->GetVictim() == target && !bot->IsWithinMeleeRange(target) &&
+        (!PlayerbotAI::IsRanged(bot) || bot->GetDistance(target) > 26.0f))
+    {
+        float angle = bot->GetAngle(target);
+        float distance = std::min(9.0f, bot->GetExactDist2d(target) - 1.0f);
+        Position next = { bot->GetPositionX() + distance * std::cos(angle),
+                          bot->GetPositionY() + distance * std::sin(angle), bot->GetPositionZ() };
+        if (distance > 1.0f)
+            if (Tactic close = PositionAt(bot, next, 0.5f); close.response == Response::Move)
+                return close;
+    }
+
+    return Tactic::Focus(target);
+}
+
+Tactic Snare(PlayerbotAI* ai, Creature* target)
+{
+    Player* bot = ai->GetBot();
+    if (target->HasAuraType(SPELL_AURA_MOD_DECREASE_SPEED) || !bot->IsValidAttackTarget(target))
+        return {};
+
+    // Concussive Shot, Chains of Ice, Frost Shock, Slow, Curse of
+    // Exhaustion, Hamstring and Wing Clip all work without stunning the add.
+    return CastAvailable(ai, target, { 5116, 45524, 8056, 31589, 18223, 1715, 2974 });
+}
+
+// Find the nearer side of the cone. Keep the bot on the same floor and
+// check both flanks, since one can be blocked by a cave-in or a wall.
+Tactic StepAside(Player* bot, Creature* source, float arc, float range, std::vector<Hazard> const& hazards = {},
+                 float maxRadius = 40.0f)
+{
+    float distance = bot->GetExactDist2d(source);
+    // The core also hits targets inside the caster's immediate boundary,
+    // even at its back. Leave a little room for the end of the path.
+    if (distance > range + 1.0f || (distance > 3.0f && !source->HasInArc(arc + 0.2f, bot)))
+        return {};
+
+    float side = std::sin(source->GetRelativeAngle(bot)) >= 0 ? 1.0f : -1.0f;
+    for (float offset : { 0.35f, 0.8f, 1.4f })
+        for (float sign : { side, -side })
+        {
+            float angle = source->GetOrientation() + sign * (arc / 2.0f + offset);
+            float radius = std::clamp(distance * 0.85f, offset < 1.0f ? 4.5f : 8.0f, maxRadius);
+            Position pos = { source->GetPositionX() + radius * std::cos(angle),
+                             source->GetPositionY() + radius * std::sin(angle), source->GetPositionZ() };
+            if (std::any_of(hazards.begin(), hazards.end(), [&](Hazard const& h)
+                {
+                    return pos.GetExactDist2d(h.center) < h.radius;
+                }))
+                continue;
+
+            if (Tactic move = PositionAt(bot, pos, 0.5f); move.response == Response::Move)
+                return move;
+        }
+
+    return {};
+}
+
+Tactic GeneralUmbriss(Player* bot, Creature* boss)
+{
+    uint32 cast = Casting(boss);
+    if (cast == Blitz || boss->HasUnitState(UNIT_STATE_CHARGING))
+        if (Creature* target = boss->FindNearestCreature(BlitzStalker, 60.0f))
+        {
+            if (Tactic dodge = Avoid(bot, { { target->GetPosition(), 8.0f } }); dodge.response == Response::Move)
+                return dodge;
+            return Tactic::Hold();
+        }
+
+    if (cast == GroundSiege)
+    {
+        if (Tactic dodge = StepAside(bot, boss, float(M_PI) / 3.0f, 20.0f); dodge.response == Response::Move)
+            return dodge;
+        return Tactic::Hold();
+    }
+
+    // The malignant trogg bursts on death. Let ranged damage deal with it
+    // first while the melee clear the other three around the group.
+    Creature* malignant = FindEnemy(bot, MalignantTrogg, 40.0f);
+    bool ranged = IsHealer(bot) || PlayerbotAI::IsRanged(bot);
+    if (malignant && ranged && malignant->GetVictim() != bot)
+        if (Tactic dodge = Avoid(bot, { { malignant->GetPosition(), 9.0f } }); dodge.response == Response::Move)
+            return dodge;
+
+    if (IsTank(bot) || IsHealer(bot))
+        return {};
+
+    if (ranged && malignant)
+        return EngageAdd(bot, malignant);
+    if (Creature* trogg = FindEnemy(bot, SkardynTrogg, 40.0f))
+        return EngageAdd(bot, trogg);
+    if (malignant)
+        return EngageAdd(bot, malignant);
+
+    return {};
+}
+
+Tactic Forgemaster(Player* bot, Creature* boss)
+{
+    std::vector<Hazard> hazards;
+    AddHazards(bot, hazards, CaveIn, 6.5f);
+
+    if (boss->HasAura(Encumbered) && boss->GetVictim() == bot)
+    {
+        // The mace triples his damage but cuts his speed. Walk him around
+        // the cleared part of his patrol instead of backing into more packs.
+        Player* healer = nullptr;
+        for (Group::MemberSlot const& member : bot->GetGroup()->GetMemberSlots())
+            if (Player* ally = bot->GetMap()->GetPlayer(member.guid))
+                if (ally != bot && ally->IsAlive() && IsHealer(ally) && ally->GetExactDist(bot) <= 40.0f)
+                {
+                    healer = ally;
+                    break;
+                }
+
+        std::vector<Creature*> nearby;
+        bot->GetCreatureListWithEntryInGrid(nearby, 0, 36.0f);
+        for (Creature* enemy : nearby)
+            if (!enemy->IsInCombat() && BombingTarget(enemy) && std::abs(enemy->GetPositionZ() - bot->GetPositionZ()) < 7.0f)
+                hazards.push_back({ enemy->GetPosition(), std::min(17.0f, bot->GetExactDist2d(enemy)) });
+
+        // On a narrow section, take a shorter step if a full retreat would
+        // put the tank beyond healing range or against the wall.
+        hazards.push_back({ boss->GetPosition(), 15.0f });
+        for (float distance : { 15.0f, 12.0f })
+        {
+            hazards.back().radius = distance;
+            if (Tactic kite = Avoid(bot, hazards, healer, 26.0f); kite.response == Response::Move)
+                return kite;
+        }
+        return Tactic::Hold();
+    }
+
+    if (boss->HasAura(PersonalPhalanx) && !IsHealer(bot))
+    {
+        float reach = PlayerbotAI::IsRanged(bot) ? 15.0f : 8.0f;
+        if (Tactic flank = StepAside(bot, boss, float(M_PI), 35.0f, hazards, reach); flank.response == Response::Move)
+            return flank;
+    }
+
+    return Avoid(bot, hazards);
+}
+
+Tactic Shadowburner(PlayerbotAI* ai, Creature* boss, Creature* dragon)
+{
+    Player* bot = ai->GetBot();
+    std::vector<Hazard> hazards;
+    AddHazards(bot, hazards, SeepingTwilight, 11.5f);
+    // The stalker lingers after its five-second damaging aura expires.
+    if (Creature* portal = bot->FindNearestCreature(InvocationOfFlame, 18.0f))
+        if (portal->HasAura(InvocationDamage))
+            hazards.push_back({ portal->GetPosition(), 5.5f });
+
+    Creature* spirit = bot->FindNearestCreature(FlamingSpirit, 65.0f);
+    bool chased = spirit && (spirit->GetVictim() == bot || bot->HasAura(FlamingFixate, spirit->GetGUID()));
+    if (chased)
+        hazards.push_back({ spirit->GetPosition(), 13.0f });
+
+    bool breath = dragon && Casting(dragon) == ValionasFlame;
+    if (breath)
+        if (Tactic flank = StepAside(bot, dragon, float(M_PI) * 2.0f / 9.0f, 40.0f, hazards); flank.response == Response::Move)
+            return flank;
+
+    Tactic dodge = Avoid(bot, hazards);
+    if (dodge.response == Response::Move)
+        return dodge;
+    if (spirit && !IsHealer(bot))
+        if (Tactic slow = Snare(ai, spirit); slow.response != Response::None)
+            return slow;
+
+    if (chased || breath)
+        return Tactic::Hold();
+
+    // The spirit is attackable even before it chooses a victim. A fixated
+    // party member must stay clear of it regardless of their assigned role.
+    if (spirit && !IsHealer(bot) && !IsTank(bot) && bot->IsValidAttackTarget(spirit) && bot->IsWithinLOSInMap(spirit))
+        return EngageAdd(bot, spirit);
+
+    if (dodge.response == Response::Hold)
+        return dodge;
+
+    if (boss->HasAura(TwilightProtection) || boss->GetVehicle())
+    {
+        // Wait on the ledge for Valiona instead of chasing Drahga over it.
+        if (!dragon || dragon->GetReactState() != REACT_AGGRESSIVE || !bot->IsValidAttackTarget(dragon))
+            return Tactic::Hold();
+        return IsHealer(bot) ? Tactic{} : Tactic::Focus(dragon);
+    }
+
+    if (Casting(boss) == BurningShadowbolt)
+        if (Tactic stop = Interrupt(ai, boss); stop.response != Response::None)
+            return stop;
+
+    if (!IsHealer(bot) && bot->IsValidAttackTarget(boss))
+        return Tactic::Focus(boss);
+
+    return {};
+}
+
+Position const GaleCenter = { -731.1f, -828.0f, 232.5f };
+
+Tactic DukeOfBelow(PlayerbotAI* ai, Creature* boss)
+{
+    Player* bot = ai->GetBot();
+    // The eye appears five seconds before the first pulse. Stay inside
+    // the five-yard shelter through the end of the channel.
+    if (Creature* eye = bot->FindNearestCreature(GaleEye, 130.0f))
+        return PositionAt(bot, *eye, 2.0f);
+
+    if (Spell* cast = boss->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+        if (cast->GetSpellInfo()->Id == BindingShadows)
+        {
+            Position const* impact = cast->m_targets.GetUnitTarget();
+            if (cast->m_targets.HasDst())
+                impact = cast->m_targets.GetDstPos();
+
+            // The destination locks in at launch. Let allies spread first;
+            // the target then has the missile's travel time to move clear.
+            if (impact && !cast->m_targets.HasDst() && cast->m_targets.GetUnitTarget() == bot)
+                return Tactic::Hold();
+            if (impact && bot->GetExactDist2d(impact) < 15.0f)
+            {
+                if (Tactic dodge = Avoid(bot, { { *impact, 10.0f } }, &GaleCenter, 50.0f); dodge.response == Response::Move)
+                    return dodge;
+                return Tactic::Hold();
+            }
+        }
+
+    // The corruptor runs to the eggs without entering combat. Intercept
+    // it in the room, slow it on the way and kick its heal if it gets there.
+    if (Creature* add = bot->FindNearestCreature(Corruptor, 115.0f))
+    {
+        if (Casting(add) == UmbralMending)
+            if (Tactic kick = Interrupt(ai, add); kick.response != Response::None)
+                return kick;
+
+        if (!Casting(add))
+            if (Tactic slow = Snare(ai, add); slow.response != Response::None)
+                return slow;
+
+        if (!IsTank(bot) && !IsHealer(bot) && bot->IsValidAttackTarget(add) && bot->IsWithinLOSInMap(add))
+        {
+            // Both routes pass the doorway before turning towards the eggs.
+            // Meet the runner there instead of chasing it up the entrance.
+            if (!PlayerbotAI::IsRanged(bot) && add->GetPositionX() > -696.0f)
+            {
+                float y = add->GetPositionY() < -828.0f ? -833.2f : -818.6f;
+                if (Tactic approach = PositionAt(bot, { -703.0f, y, 232.5f }, 2.5f); approach.response == Response::Move)
+                    return approach;
+            }
+
+            return EngageAdd(bot, add);
+        }
+    }
+
+    if (bot->HasAura(FeebleBody))
+        return Tactic::Hold();
+
+    // Keep the tank near the possible eyes. Starting at Erudax's spawn
+    // leaves too far to run when the eye appears across the room.
+    if (IsTank(bot) && boss->GetVictim() == bot && bot->GetExactDist2d(GaleCenter) > 8.0f)
+        return PositionAt(bot, GaleCenter);
+
+    if (IsHealer(bot))
+        return bot->GetExactDist2d(GaleCenter) > 18.0f ? PositionAt(bot, GaleCenter) : Tactic{};
+
+    return bot->IsValidAttackTarget(boss) ? EngageAdd(bot, boss) : Tactic{};
+}
+
 }
 
 Tactic GrimBatol(PlayerbotAI* ai)
@@ -206,6 +501,26 @@ Tactic GrimBatol(PlayerbotAI* ai)
     Player* bot = ai->GetBot();
     if (Creature* drake = bot->GetVehicleCreatureBase())
         return drake->GetEntry() == BatteredRedDrake ? Bombard(ai, drake) : Tactic::Hold();
+
+    InstanceScript* instance = bot->GetInstanceScript();
+    if (!instance)
+        return {};
+
+    if (instance->GetBossState(Umbriss) == IN_PROGRESS)
+        if (Creature* boss = instance->GetCreature(Umbriss))
+            return GeneralUmbriss(bot, boss);
+
+    if (instance->GetBossState(Throngus) == IN_PROGRESS)
+        if (Creature* boss = instance->GetCreature(Throngus))
+            return Forgemaster(bot, boss);
+
+    if (instance->GetBossState(Drahga) == IN_PROGRESS)
+        if (Creature* boss = instance->GetCreature(Drahga))
+            return Shadowburner(ai, boss, instance->GetCreature(Valiona));
+
+    if (instance->GetBossState(Erudax) == IN_PROGRESS)
+        if (Creature* boss = instance->GetCreature(Erudax))
+            return DukeOfBelow(ai, boss);
 
     return AtRoost(ai);
 }
