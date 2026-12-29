@@ -3231,14 +3231,73 @@ void PlayerbotFactory::InitAvailableSpells()
     }
 }
 
+// The core omits dependent spells from character_spell. Only spells
+// granted by a skill or another ability are learned again on login.
+// Keep the factory list in one place for bots returning to a dungeon.
+void PlayerbotFactory::InitDependentClassSpells(Player* player, bool onlyMissing)
+{
+    auto learn = [player, onlyMissing](uint32 spellId)
+    {
+        if (!onlyMissing || !player->HasSpell(spellId))
+            player->LearnSpell(spellId, true);
+    };
+
+    switch (player->getClass())
+    {
+        case CLASS_WARRIOR:
+            learn(78);
+            learn(2457);
+            break;
+        case CLASS_PALADIN:
+            learn(20154);  // Seal of Righteousness (21084 was removed in Cataclysm)
+            learn(635);
+            break;
+        case CLASS_ROGUE:
+            learn(1752);
+            learn(2098);
+            break;
+        case CLASS_DEATH_KNIGHT:
+            learn(45477);
+            learn(47541);
+            learn(45462);
+            learn(45902);
+            break;
+        case CLASS_HUNTER:
+            learn(2973);
+            learn(75);
+            break;
+        case CLASS_PRIEST:
+            learn(585);
+            learn(2050);
+            break;
+        case CLASS_MAGE:
+            learn(133);
+            learn(7302);  // Frost Armor (rank 1 id 168 was removed in Cataclysm)
+            break;
+        case CLASS_WARLOCK:
+            learn(687);
+            learn(686);
+            break;
+        case CLASS_DRUID:
+            learn(5176);
+            learn(5185);
+            break;
+        case CLASS_SHAMAN:
+            learn(403);
+            learn(331);
+            break;
+        default:
+            break;
+    }
+}
+
 void PlayerbotFactory::InitClassSpells()
 {
+    InitDependentClassSpells(bot, false);
     int32_t level = bot->getLevel();
     switch (bot->getClass())
     {
         case CLASS_WARRIOR:
-            bot->LearnSpell(78, true);
-            bot->LearnSpell(2457, true);
             if (level >= 10)
             {
                 bot->LearnSpell(71, false);    // Defensive Stance
@@ -3249,22 +3308,12 @@ void PlayerbotFactory::InitClassSpells()
                 bot->LearnSpell(2458, false);  // Berserker Stance
             break;
         case CLASS_PALADIN:
-            bot->LearnSpell(20154, true);  // Seal of Righteousness (21084 was removed in Cataclysm)
-            bot->LearnSpell(635, true);
             if (level >= 12)
                 bot->LearnSpell(7328, false);  // Redemption
             if (level >= 20)
                 bot->LearnSpell(5502, false); // Sense Undead
             break;
-        case CLASS_ROGUE:
-            bot->LearnSpell(1752, true);
-            bot->LearnSpell(2098, true);
-            break;
         case CLASS_DEATH_KNIGHT:
-            bot->LearnSpell(45477, true);
-            bot->LearnSpell(47541, true);
-            bot->LearnSpell(45462, true);
-            bot->LearnSpell(45902, true);
             // to leave DK starting area
             bot->LearnSpell(53428, false);  // Runeforging
             bot->LearnSpell(50977, false);  // Death Gate
@@ -3272,8 +3321,6 @@ void PlayerbotFactory::InitClassSpells()
             // 49142 (Frozen Rune Weapon) was removed in Cataclysm
             break;
         case CLASS_HUNTER:
-            bot->LearnSpell(2973, true);
-            bot->LearnSpell(75, true);
             if (level >= 10)
             {
                 bot->LearnSpell(883, false);   // call pet
@@ -3283,17 +3330,7 @@ void PlayerbotFactory::InitClassSpells()
                 bot->LearnSpell(2641, false);  // dismiss pet
             }
             break;
-        case CLASS_PRIEST:
-            bot->LearnSpell(585, true);
-            bot->LearnSpell(2050, true);
-            break;
-        case CLASS_MAGE:
-            bot->LearnSpell(133, true);
-            bot->LearnSpell(7302, true);  // Frost Armor (rank 1 id 168 was removed in Cataclysm)
-            break;
         case CLASS_WARLOCK:
-            bot->LearnSpell(687, true);
-            bot->LearnSpell(686, true);
             bot->LearnSpell(688, false);  // summon imp
             if (level >= 10)
                 bot->LearnSpell(697, false);  // summon voidwalker
@@ -3303,8 +3340,6 @@ void PlayerbotFactory::InitClassSpells()
                 bot->LearnSpell(691, false);  // summon felhunter
             break;
         case CLASS_DRUID:
-            bot->LearnSpell(5176, true);
-            bot->LearnSpell(5185, true);
             if (level >= 10)
             {
                 bot->LearnSpell(5487, false);  // bear form
@@ -3313,8 +3348,6 @@ void PlayerbotFactory::InitClassSpells()
             }
             break;
         case CLASS_SHAMAN:
-            bot->LearnSpell(403, true);
-            bot->LearnSpell(331, true);
             // bot->LearnSpell(66747, true); // Totem of the Earthen Ring
             if (level >= 4)
                 bot->LearnSpell(8071, false);  // stoneskin totem

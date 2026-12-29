@@ -48,6 +48,7 @@
 #include "Player.h"
 #include "PlayerbotTextMgr.h"
 #include "PlayerbotAIConfig.h"
+#include "PlayerbotFactory.h"
 #include "PlayerbotMgr.h"
 #include "PlayerbotGuildMgr.h"
 #include "Playerbots.h"
@@ -1812,7 +1813,13 @@ void PlayerbotAI::ApplyInstanceStrategies(uint32 mapId, bool tellMaster)
         case 670: // Grim Batol
         case 725: // The Stonecore
             if (bot->FindMap() && !bot->GetMap()->IsHeroic())
+            {
                 strategyName = "cataclysm dungeons";
+                // Returning queue bots skip factory initialization. Restore
+                // only their missing baseline abilities, never altbot spells.
+                if (bot->IsInWorld() && bot->getLevel() >= 80 && bot->GetSession()->IsQueueOnlyBot())
+                    PlayerbotFactory::InitDependentClassSpells(bot, true);
+            }
             break;
         default:
             break;
