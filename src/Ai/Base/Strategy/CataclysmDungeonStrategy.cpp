@@ -39,7 +39,7 @@ Tactic ChooseTactic(PlayerbotAI* ai)
 {
     Player* bot = ai->GetBot();
     if (!bot->IsAlive() || !bot->IsInWorld() || !bot->GetGroup() || !bot->FindMap() ||
-        bot->GetMap()->IsHeroic() || bot->IsBeingTeleported() || bot->GetVehicle())
+        bot->GetMap()->IsHeroic() || bot->IsBeingTeleported() || (bot->GetVehicle() && bot->GetMapId() != 755))
         return {};
 
     switch (bot->GetMapId())
@@ -50,6 +50,8 @@ Tactic ChooseTactic(PlayerbotAI* ai)
             return VortexPinnacle(ai);
         case 725:
             return Stonecore(bot);
+        case 755:
+            return LostCityOfTheTolvir(ai);
         default:
             return {};
     }
@@ -71,7 +73,8 @@ public:
 
         Tactic const& tactic = trigger->GetTactic();
         // Facing and attack actions can replace the spline in mid-air.
-        if (tactic.response == Response::Hold && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE)
+        if (tactic.response == Response::Hold &&
+            (bot->GetVehicle() || bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE))
             return 0.0f;
 
         std::string const name = action->getName();
@@ -154,7 +157,10 @@ Tactic Tactic::TurnAway(Unit* caster)
 Tactic Interrupt(PlayerbotAI* ai, Unit* caster)
 {
     Player* bot = ai->GetBot();
-    if (!Casting(caster) || !bot->IsValidAttackTarget(caster))
+    Spell* cast = caster->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+    if (!cast)
+        cast = caster->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+    if (!cast || !cast->GetSpellInfo()->CanBeInterrupted(caster) || !bot->IsValidAttackTarget(caster))
         return {};
 
     // Check the player's actual spellbook, range, resources and cooldown.
@@ -195,7 +201,7 @@ void AddHazards(Player* bot, std::vector<Hazard>& hazards, uint32 entry, float r
             hazards.push_back({ effect->GetPosition(), radius });
 }
 
-Tactic Avoid(Player* bot, std::vector<Hazard> const& hazards)
+Tactic Avoid(Player* bot, std::vector<Hazard> const& hazards, Position const* center, float radius)
 {
     auto safe = [&](Position const& pos)
     {
@@ -225,7 +231,7 @@ Tactic Avoid(Player* bot, std::vector<Hazard> const& hazards)
             float x = bot->GetPositionX() + distance * std::cos(angle);
             float y = bot->GetPositionY() + distance * std::sin(angle);
             float z = bot->GetPositionZ();
-            if (!safe({ x, y, z }))
+            if ((center && center->GetExactDist2d(x, y) > radius) || !safe({ x, y, z }))
                 continue;
 
             float floor = bot->GetMapHeight(x, y, z + 3.0f, true, 10.0f);
@@ -313,7 +319,13 @@ bool EncounterAction::Execute(Event /*event*/)
         }
         case Response::SpellClick:
             if (Creature* npc = bot->GetNPCIfCanInteractWith(tactic.target, UNIT_NPC_FLAG_SPELLCLICK))
+            {
+                // Do not resume the old approach to the boarding point on arrival.
+                bot->GetMotionMaster()->Clear();
+                bot->StopMoving();
+                AI_VALUE(LastMovement&, "last movement").clear();
                 return npc->HandleSpellClick(bot);
+            }
             return false;
         case Response::Move:
         {

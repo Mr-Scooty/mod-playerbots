@@ -61,11 +61,12 @@ bool IsHealer(Player* bot);
 uint32 Casting(Unit* unit);
 Creature* FindEnemy(Player* bot, uint32 entry, float range);
 void AddHazards(Player* bot, std::vector<Hazard>& hazards, uint32 entry, float radius);
-Tactic Avoid(Player* bot, std::vector<Hazard> const& hazards);
+Tactic Avoid(Player* bot, std::vector<Hazard> const& hazards, Position const* center = nullptr, float radius = 0.0f);
 Tactic PositionAt(Player* bot, Position const& dest, float tolerance = 1.5f);
 Tactic Interrupt(PlayerbotAI* ai, Unit* caster);
 bool UpdateMakersLift(PlayerbotAI* ai);
 Tactic HallsOfOrigination(PlayerbotAI* ai);
+Tactic LostCityOfTheTolvir(PlayerbotAI* ai);
 Tactic Stonecore(Player* bot);
 Tactic VortexPinnacle(PlayerbotAI* ai);
 

@@ -1799,6 +1799,7 @@ void PlayerbotAI::ApplyInstanceStrategies(uint32 mapId, bool tellMaster)
             break;
         case 657: // The Vortex Pinnacle
         case 644: // Halls of Origination
+        case 755: // Lost City of the Tol'vir
         case 725: // The Stonecore
             if (bot->FindMap() && !bot->GetMap()->IsHeroic())
                 strategyName = "cataclysm dungeons";
