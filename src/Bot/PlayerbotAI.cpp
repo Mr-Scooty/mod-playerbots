@@ -28,6 +28,7 @@
 #include "GameClient.h"  // ShatterCore: bots must self-register as their session's active mover
 #include "GameObjectData.h"
 #include "GameTime.h"
+#include "GridDefines.h"
 #include "GuildMgr.h"
 #include "LFGMgr.h"
 #include "LastMovementValue.h"
@@ -37,6 +38,7 @@
 #include "MapManager.h"
 #include "MotionMaster.h"
 #include "MoveSplineInit.h"
+#include "MovementTypedefs.h"
 #include "NewRpgStrategy.h"
 #include "ObjectGuid.h"
 #include "ObjectMgr.h"
@@ -1352,73 +1354,63 @@ void PlayerbotAI::HandleBotOutgoingPacket(WorldPacket const& packet)
 
             return;
         }
-        case SMSG_MOVE_KNOCK_BACK:      // CMSG_MOVE_KNOCK_BACK_ACK
+        case SMSG_MOVE_KNOCK_BACK:
         {
             WorldPacket p(packet);
             p.rpos(0);
+            ObjectGuid mover;
+            float vcos, vsin, horizontalSpeed, verticalSpeed;
+            try
+            {
+                // 4.3.4 interleaves the mover GUID with the movement fields.
+                // Keep this in sync with WorldPackets::Movement::MoveKnockBack::Write.
+                for (uint8 index : { 0, 3, 6, 7, 2, 5, 1, 4 })
+                    mover[index] = p.ReadBit();
 
-            ObjectGuid guid;
-            uint32 counter;
-            float vcos, vsin, horizontalSpeed, verticalSpeed = 0.f;
+                p.ReadByteSeq(mover[1]);
+                p >> vsin;
+                p.read_skip<uint32>(); // SequenceIndex
+                p.ReadByteSeq(mover[6]);
+                p.ReadByteSeq(mover[7]);
+                p >> horizontalSpeed;
+                p.ReadByteSeq(mover[4]);
+                p.ReadByteSeq(mover[5]);
+                p.ReadByteSeq(mover[3]);
+                p >> verticalSpeed >> vcos;
+                p.ReadByteSeq(mover[2]);
+                p.ReadByteSeq(mover[0]);
+            }
+            catch (ByteBufferException const&)
+            {
+                LOG_WARN("playerbots", "Ignoring malformed knockback for {}", bot->GetGUID().ToString());
+                return;
+            }
 
-            p >> guid.ReadAsPacked() >> counter >> vcos >> vsin >> horizontalSpeed >> verticalSpeed;
+            // A controlled vehicle can receive knockback through the bot's session.
+            if (mover != bot->GetGUID() || p.rpos() != p.size())
+                return;
+
+            if (std::abs(vcos * vcos + vsin * vsin - 1.0f) > 0.001f || horizontalSpeed < 0.0f)
+                return;
+
+            // Client Z speed has the opposite sign to spline launch speed.
+            // A purely vertical knockback still needs a nonzero spline velocity.
+            verticalSpeed = -verticalSpeed;
             if (horizontalSpeed <= 0.1f)
                 horizontalSpeed = 0.11f;
-            verticalSpeed = -verticalSpeed;
+
+            // Finite speeds can still project a landing outside the map.
+            float timeToApex = verticalSpeed / Movement::gravity;
+            float distance = 2.0f * timeToApex * horizontalSpeed;
+            if (!Trinity::IsValidMapCoord(bot->GetPositionX() + vcos * distance, bot->GetPositionY() + vsin * distance,
+                                          bot->GetPositionZ() + 0.5f * timeToApex * verticalSpeed))
+                return;
 
             InterruptSpell();
             bot->StopMoving();
             bot->GetMotionMaster()->Clear();
-
-            // Unit* currentTarget = GetAiObjectContext()->GetValue<Unit*>("current target")->Get();
             bot->GetMotionMaster()->MoveKnockbackFromForPlayer(bot->GetPositionX() - vcos, bot->GetPositionY() - vsin,
                                                                horizontalSpeed, verticalSpeed);
-
-            // bot->AddUnitMovementFlag(MOVEMENTFLAG_FALLING);
-            // bot->AddUnitMovementFlag(MOVEMENTFLAG_FORWARD);
-            // bot->m_movementInfo.AddMovementFlag(MOVEMENTFLAG_PENDING_STOP);
-            // if (bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_SPLINE_ELEVATION))
-            //     bot->m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_SPLINE_ELEVATION);
-            // bot->GetMotionMaster()->MoveIdle();
-            // Position dest = bot->GetPosition();
-            // float moveTimeHalf = verticalSpeed / Movement::gravity;
-            // float dist = 2 * moveTimeHalf * horizontalSpeed;
-            // float max_height = -Movement::computeFallElevation(moveTimeHalf, false, -verticalSpeed);
-
-            // Use a mmap raycast to get a valid destination.
-            // bot->GetMotionMaster()->MoveKnockbackFrom(fx, fy, horizontalSpeed, verticalSpeed);
-
-            // // set delay based on actual distance
-            // float newdis = sqrt(ServerFacade::instance().GetDistance2d(bot, fx, fy));
-            // SetNextCheckDelay((uint32)((newdis / dis) * moveTimeHalf * 4 * IN_MILLISECONDS));
-
-            // // add moveflags
-
-            // // copy MovementInfo
-            // MovementInfo movementInfo = bot->m_movementInfo;
-
-            // // send ack
-            // WorldPacket ack(CMSG_MOVE_KNOCK_BACK_ACK);
-            // // movementInfo.jump.cosAngle = vcos;
-            // // movementInfo.jump.sinAngle = vsin;
-            // // movementInfo.jump.zspeed = -verticalSpeed;
-            // // movementInfo.jump.xyspeed = horizontalSpeed;
-            // ack << bot->GetGUID().WriteAsPacked();
-            // // bot->m_mover->BuildMovementPacket(&ack);
-            // ack << (uint32)0;
-            // bot->BuildMovementPacket(&ack);
-            // // ack << movementInfo.jump.sinAngle;
-            // // ack << movementInfo.jump.cosAngle;
-            // // ack << movementInfo.jump.xyspeed;
-            // // ack << movementInfo.jump.zspeed;
-            // bot->GetSession()->HandleMoveKnockBackAck(ack);
-
-            // // // set jump destination for MSG_LAND packet
-            // SetJumpDestination(Position(x, y, z, bot->GetOrientation()));
-
-            // bot->Heart();
-
-            // */
             return;
         }
         case SMSG_DISMOUNT:
