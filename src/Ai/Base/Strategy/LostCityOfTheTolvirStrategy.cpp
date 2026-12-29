@@ -185,6 +185,35 @@ Tactic LockmawAndAugh(PlayerbotAI* ai, Creature* boss)
     return boss && bot->IsValidAttackTarget(boss) ? Tactic::Focus(boss) : Tactic{};
 }
 
+Tactic CircleHallowedGround(Player* bot, Creature* boss, Creature* harbinger)
+{
+    float angle = boss->GetAngle(bot);
+    float delta = std::remainder(boss->GetAngle(harbinger) - angle, 2.0f * float(M_PI));
+    if (std::abs(delta) <= 0.7f)
+        return {};
+
+    // The courtyard wall can cut across the shorter arc, depending
+    // on where Barim was tanked. Check ahead before picking a side.
+    auto point = [boss](float a)
+    {
+        return Position{ boss->GetPositionX() + 17.0f * std::cos(a),
+                         boss->GetPositionY() + 17.0f * std::sin(a), boss->GetPositionZ() };
+    };
+
+    float step = std::copysign(0.7f, delta);
+    for (float offset = 0.4f; offset < std::abs(delta); offset += 0.4f)
+    {
+        Position check = point(angle + std::copysign(offset, delta));
+        if (!boss->IsWithinLOS(check.GetPositionX(), check.GetPositionY(), check.GetPositionZ() + 1.0f))
+        {
+            step = -step;
+            break;
+        }
+    }
+
+    return PositionAt(bot, point(angle + step));
+}
+
 Tactic HighProphet(PlayerbotAI* ai, InstanceScript* instance, Creature* boss)
 {
     Player* bot = ai->GetBot();
@@ -200,6 +229,21 @@ Tactic HighProphet(PlayerbotAI* ai, InstanceScript* instance, Creature* boss)
     bool healer = IsHealer(bot);
     if (!banished)
     {
+        Player* victim = boss->GetVictim() ? boss->GetVictim()->ToPlayer() : nullptr;
+        if (healer && victim)
+        {
+            // Fifty Lashings can finish the tank while the healer
+            // is spending three global cooldowns curing the party.
+            if (boss->HasAura(FiftyLashings) && victim->HealthBelowPct(65))
+                return HealFocusedTarget(ai, victim, true);
+
+            // Use Shadowfiend before Repentance changes the targets.
+            if (bot->getClass() == CLASS_PRIEST && bot->GetPower(POWER_MANA) < bot->GetMaxPower(POWER_MANA) * 0.8f &&
+                (boss->HealthAbovePct(70) || boss->HealthBelowPct(50)))
+                if (Tactic fiend = CastAvailable(ai, boss, { 34433 }); fiend.response != Response::None)
+                    return fiend;
+        }
+
         // Plague of Ages and both leaps are diseases. Cover them even if
         // the player with Cleanse is assigned to damage or tanking.
         if (bot->HasSpell(528) || bot->HasSpell(4987))
@@ -213,6 +257,11 @@ Tactic HighProphet(PlayerbotAI* ai, InstanceScript* instance, Creature* boss)
         if (IsTank(bot) && boss->GetVictim() == bot && boss->HasAura(FiftyLashings))
             if (Tactic defend = TankCooldown(ai, bot->HealthBelowPct(50)); defend.response != Response::None)
                 return defend;
+
+        // End the last set of lashings before the healer runs dry.
+        if (!healer && !IsTank(bot) && boss->HealthBelowPct(50))
+            if (Tactic burn = BurstDamage(ai, boss); burn.response != Response::None)
+                return burn;
 
         return !healer && bot->IsValidAttackTarget(boss) ? Tactic::Focus(boss) : Tactic{};
     }
@@ -231,21 +280,9 @@ Tactic HighProphet(PlayerbotAI* ai, InstanceScript* instance, Creature* boss)
             return taunt;
 
     // Repentance throws the party to opposite sides of Hallowed Ground.
-    // Follow its perimeter in short chords instead of repeatedly charging
-    // straight into the 13-yard circle and then fleeing it.
-    if (!tank && bot->GetExactDist2d(harbinger) > (ranged ? 23.0f : 6.0f) && harbinger->GetExactDist2d(boss) > 12.0f)
-    {
-        float angle = boss->GetAngle(bot);
-        float delta = std::remainder(boss->GetAngle(harbinger) - angle, 2.0f * float(M_PI));
-        if (std::abs(delta) > 0.7f)
-        {
-            angle += std::copysign(0.7f, delta);
-            Position next = { boss->GetPositionX() + 19.0f * std::cos(angle),
-                              boss->GetPositionY() + 19.0f * std::sin(angle), boss->GetPositionZ() };
-            if (Tactic move = PositionAt(bot, next); move.response == Response::Move)
-                return move;
-        }
-    }
+    if (!tank && harbinger->GetExactDist2d(boss) > 12.0f && bot->GetExactDist2d(harbinger) > (ranged ? 23.0f : 6.0f))
+        if (Tactic route = CircleHallowedGround(bot, boss, harbinger); route.response == Response::Move)
+            return route;
 
     if (healer)
         return {};

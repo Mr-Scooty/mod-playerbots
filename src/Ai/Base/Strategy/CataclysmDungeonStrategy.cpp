@@ -20,6 +20,7 @@
 #include "Playerbots.h"
 #include "Spell.h"
 #include "SpellAuras.h"
+#include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "Vehicle.h"
 
@@ -67,11 +68,37 @@ DungeonHandler GetDungeonHandler(Player* bot)
     }
 }
 
+Tactic MaintainLifebloom(PlayerbotAI* ai, Player* tank)
+{
+    Aura const* bloom = tank->GetAura(33763, ai->GetBot()->GetGUID());
+    if (!bloom || bloom->GetStackAmount() < 3 || bloom->GetDuration() < 3000)
+        return CastAvailable(ai, tank, { 33763 });
+
+    return {};
+}
+
+Tactic PowerInfusion(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    if (bot->HasAura(10060) || bot->HasAura(80353) || bot->HasAura(2825) || bot->HasAura(32182))
+        return {};
+
+    return CastAvailable(ai, bot, { 10060 });
+}
+
+bool HasTankCooldown(Player* tank)
+{
+    return tank->HasAura(871) || tank->HasAura(2565) || tank->HasAura(498) || tank->HasAura(86659) ||
+           tank->HasAura(48792) || tank->HasAura(55233) || tank->HasAura(22812) || tank->HasAura(61336) ||
+           tank->HasAura(33206) || tank->HasAura(47788) || tank->HasAura(6940);
+}
+
 Tactic MaintainParty(PlayerbotAI* ai)
 {
     Player* bot = ai->GetBot();
     bool druid = bot->getClass() == CLASS_DRUID;
-    if (!druid && bot->getClass() != CLASS_PALADIN)
+    bool priest = bot->getClass() == CLASS_PRIEST;
+    if (!druid && !priest && bot->getClass() != CLASS_PALADIN)
         return {};
 
     Player* tank = nullptr;
@@ -93,6 +120,28 @@ Tactic MaintainParty(PlayerbotAI* ai)
 
     if (druid)
         return tank && !tank->getAttackers().empty() ? MaintainLifebloom(ai, tank) : Tactic{};
+
+    if (priest)
+    {
+        if (!tank || tank->getAttackers().empty() || !tank->HealthBelowPct(80))
+            return {};
+
+        // A sustained stream of melee damage calls for efficient direct
+        // heals. Keep shields and Flash Heal available for emergencies.
+        if (Tactic infusion = PowerInfusion(ai); infusion.response != Response::None)
+            return infusion;
+
+        // Rapture refunds most of the cost when the shield breaks.
+        // Strength of Soul can clear Weakened Soul before it is ready.
+        if (bot->HasAura(47537) && !bot->GetSpellHistory()->HasCooldown(47537) &&
+            !tank->HasAura(6788) && !tank->HasAura(17))
+            if (Tactic shield = CastAvailable(ai, tank, { 17 }); shield.response != Response::None)
+                return shield;
+
+        if (tank->HealthBelowPct(60))
+            return CastAvailable(ai, tank, { 47540, 2060, 2050 });
+        return CastAvailable(ai, tank, { 47540, 2050 });
+    }
 
     // Holy Light also transfers its entire heal to the Beacon. Use
     // Holy Shock or a full Word of Glory first when they are available.
@@ -213,6 +262,10 @@ bool SaveHealingMana(Player* bot, CastSpellAction* cast)
         if (Unit* target = cast->GetTarget())
             return target->HealthAbovePct(50);
 
+    if (spell == "shadowfiend")
+        if (Unit* target = cast->GetTarget())
+            return target->IsImmunedToDamage(SPELL_SCHOOL_MASK_NORMAL);
+
     if (spell == "wild growth")
     {
         uint8 wounded = 0;
@@ -227,8 +280,15 @@ bool SaveHealingMana(Player* bot, CastSpellAction* cast)
     if (spell == "rejuvenation" || spell == "renew" || spell == "power word: shield" || spell == "prayer of mending")
         if (Unit* target = cast->GetTarget())
             if (Player* player = target->ToPlayer())
-                return !IsTank(player) && player->getAttackers().empty() && player->HealthAbovePct(70) &&
+            {
+                bool lowMana = bot->GetPower(POWER_MANA) < bot->GetMaxPower(POWER_MANA) * 0.65f;
+                if (spell == "power word: shield" && IsTank(player))
+                    return lowMana && player->HealthAbovePct(50) && bot->GetSpellHistory()->HasCooldown(47537);
+
+                int32 threshold = lowMana && (spell == "power word: shield" || spell == "renew") ? 50 : 70;
+                return !IsTank(player) && player->getAttackers().empty() && player->HealthAbovePct(threshold) &&
                        !player->HasAuraType(SPELL_AURA_PERIODIC_DAMAGE);
+            }
 
     return false;
 }
@@ -423,13 +483,44 @@ Tactic CastAvailable(PlayerbotAI* ai, Unit* target, std::initializer_list<uint32
     return {};
 }
 
-Tactic MaintainLifebloom(PlayerbotAI* ai, Player* tank)
+Tactic HealFocusedTarget(PlayerbotAI* ai, Player* tank, bool heavyDamage)
 {
-    Aura const* bloom = tank->GetAura(33763, ai->GetBot()->GetGUID());
-    if (!bloom || bloom->GetStackAmount() < 3 || bloom->GetDuration() < 3000)
-        return CastAvailable(ai, tank, { 33763 });
+    Player* healer = ai->GetBot();
+    if (healer->getClass() == CLASS_PALADIN && healer->GetPower(POWER_HOLY_POWER) >= 3)
+        if (Tactic glory = CastAvailable(ai, tank, { 85673 }); glory.response != Response::None)
+            return glory;
 
-    return {};
+    // Cover accelerated or empowered swings between the tank's own
+    // defensives. Reserve emergency heals for the next direct hit.
+    if (tank->HealthBelowPct(heavyDamage ? 65 : 40) && !HasTankCooldown(tank))
+    {
+        if (Tactic protect = CastAvailable(ai, tank, { 47788, 33206 }); protect.response != Response::None)
+            return protect;
+        if (healer->HealthAbovePct(75) && healer != tank)
+            if (Tactic sacrifice = CastAvailable(ai, tank, { 6940 }); sacrifice.response != Response::None)
+                return sacrifice;
+    }
+
+    if (tank->HealthBelowPct(40))
+        if (Tactic quick = CastAvailable(ai, tank, { 633, 18562, 20473, 47540, 61295, 2061, 8936, 8004, 19750 });
+            quick.response != Response::None)
+            return quick;
+
+    if (healer->getClass() == CLASS_DRUID && tank->HealthAbovePct(55))
+        if (Tactic hot = MaintainLifebloom(ai, tank); hot.response != Response::None)
+            return hot;
+
+    if (Tactic infusion = PowerInfusion(ai); infusion.response != Response::None)
+        return infusion;
+
+    if (Tactic instant = CastAvailable(ai, tank, { 47540, 18562, 20473, 61295 }); instant.response != Response::None)
+        return instant;
+
+    if (tank->HealthAbovePct(65) && !heavyDamage)
+        if (Tactic small = CastAvailable(ai, tank, { 2050, 635, 331, 50464 }); small.response != Response::None)
+            return small;
+
+    return CastAvailable(ai, tank, { 2060, 82326, 77472, 5185, 2050, 635, 331, 50464 });
 }
 
 Tactic PartyHaste(PlayerbotAI* ai)
@@ -441,13 +532,27 @@ Tactic PartyHaste(PlayerbotAI* ai)
     return CastAvailable(ai, bot, { 2825, 32182, 80353 }); // Bloodlust, Heroism, Time Warp
 }
 
+Tactic BurstDamage(PlayerbotAI* ai, Creature* boss)
+{
+    Player* bot = ai->GetBot();
+    if (bot->GetVictim() != boss || bot->HasAura(12472) || bot->HasAura(12042) ||
+        bot->HasAura(3045) || bot->HasAura(13750))
+        return {};
+
+    if (bot->getClass() == CLASS_ROGUE && bot->IsWithinMeleeRange(boss) && bot->GetPower(POWER_ENERGY) < 50)
+        return CastAvailable(ai, bot, { 13750 }); // Adrenaline Rush
+
+    if (PlayerbotAI::IsRanged(bot) && bot->IsWithinDistInMap(boss, 35.0f))
+        return CastAvailable(ai, bot, { 12472, 12042, 3045 }); // Icy Veins, Arcane Power, Rapid Fire
+
+    return {};
+}
+
 Tactic TankCooldown(PlayerbotAI* ai, bool major)
 {
     Player* bot = ai->GetBot();
     // Stagger personal cooldowns and the healer's damage reductions.
-    if (bot->HasAura(871) || bot->HasAura(2565) || bot->HasAura(498) || bot->HasAura(86659) ||
-        bot->HasAura(48792) || bot->HasAura(55233) || bot->HasAura(22812) || bot->HasAura(61336) ||
-        bot->HasAura(33206) || bot->HasAura(47788))
+    if (HasTankCooldown(bot))
         return {};
 
     if (major)

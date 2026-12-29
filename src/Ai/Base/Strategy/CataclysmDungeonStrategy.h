@@ -75,8 +75,9 @@ Tactic StepAside(Player* bot, Creature* source, float arc, float range, std::vec
 Tactic PositionAt(Player* bot, Position const& dest, float tolerance = 1.5f);
 Tactic TakeCover(Player* bot, Position const& dest, float tolerance = 1.5f);
 Tactic CastAvailable(PlayerbotAI* ai, Unit* target, std::initializer_list<uint32> spells);
-Tactic MaintainLifebloom(PlayerbotAI* ai, Player* tank);
+Tactic HealFocusedTarget(PlayerbotAI* ai, Player* tank, bool heavyDamage);
 Tactic PartyHaste(PlayerbotAI* ai);
+Tactic BurstDamage(PlayerbotAI* ai, Creature* boss);
 Tactic TankCooldown(PlayerbotAI* ai, bool major);
 Tactic DispelAlly(PlayerbotAI* ai, Player* target);
 Tactic DispelBossAura(PlayerbotAI* ai, Creature* boss, std::initializer_list<uint32> auras,

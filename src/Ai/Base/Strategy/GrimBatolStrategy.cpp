@@ -336,48 +336,7 @@ Tactic HealTank(PlayerbotAI* ai, Creature* boss)
     if (tank->HealthAbovePct(90) || (!bleeding && tank->HealthAbovePct(80)))
         return {};
 
-    Player* healer = ai->GetBot();
-    if (healer->getClass() == CLASS_PALADIN && healer->GetPower(POWER_HOLY_POWER) >= 3)
-        if (Tactic glory = CastAvailable(ai, tank, { 85673 }); glory.response != Response::None)
-            return glory;
-
-    if (tank->HealthBelowPct(40))
-        if (Tactic quick = CastAvailable(ai, tank, { 47788, 33206, 633, 18562, 20473, 47540, 61295, 2061, 8936, 8004, 19750 });
-            quick.response != Response::None)
-            return quick;
-
-    if (healer->getClass() == CLASS_DRUID && tank->HealthAbovePct(55))
-        if (Tactic hot = MaintainLifebloom(ai, tank); hot.response != Response::None)
-            return hot;
-
-    if (!healer->HasAura(10060) && !healer->HasAura(80353) && !healer->HasAura(2825) && !healer->HasAura(32182))
-        if (Tactic infusion = CastAvailable(ai, healer, { 10060 }); infusion.response != Response::None)
-            return infusion;
-
-    if (Tactic instant = CastAvailable(ai, tank, { 47540, 18562, 20473, 61295 }); instant.response != Response::None)
-        return instant;
-
-    if (tank->HealthAbovePct(65) && !boss->HasAura(Frenzy))
-        if (Tactic small = CastAvailable(ai, tank, { 2050, 635, 331, 50464 }); small.response != Response::None)
-            return small;
-
-    return CastAvailable(ai, tank, { 2060, 82326, 77472, 5185, 2050, 635, 331, 50464 });
-}
-
-Tactic BurstDamage(PlayerbotAI* ai, Creature* boss)
-{
-    Player* bot = ai->GetBot();
-    if (bot->GetVictim() != boss || bot->HasAura(12472) || bot->HasAura(12042) ||
-        bot->HasAura(3045) || bot->HasAura(13750))
-        return {};
-
-    if (bot->getClass() == CLASS_ROGUE && bot->IsWithinMeleeRange(boss) && bot->GetPower(POWER_ENERGY) < 50)
-        return CastAvailable(ai, bot, { 13750 }); // Adrenaline Rush
-
-    if (PlayerbotAI::IsRanged(bot) && bot->IsWithinDistInMap(boss, 35.0f))
-        return CastAvailable(ai, bot, { 12472, 12042, 3045 }); // Icy Veins, Arcane Power, Rapid Fire
-
-    return {};
+    return HealFocusedTarget(ai, tank, boss->HasAura(Frenzy));
 }
 
 bool IsControlled(Creature* trogg)
@@ -569,7 +528,7 @@ Tactic Shadowburner(PlayerbotAI* ai, Creature* boss, Creature* dragon)
         // Wait on the ledge for Valiona instead of chasing Drahga over it.
         if (!dragon || dragon->GetReactState() != REACT_AGGRESSIVE || !bot->IsValidAttackTarget(dragon))
             return Tactic::Hold();
-        return IsHealer(bot) ? Tactic{} : Tactic::Focus(dragon);
+        return IsHealer(bot) ? HealTank(ai, dragon) : Tactic::Focus(dragon);
     }
 
     if (Casting(boss) == BurningShadowbolt)
