@@ -94,7 +94,7 @@ Tactic DisableBeacon(Player* bot, Creature* boss)
         float x = right ? -612.0f : -669.0f;
         float floor = bot->GetMapHeight(x, 340.0f, 57.0f, true, 9.0f);
         if (std::isfinite(floor) && std::abs(floor - 54.0f) < 3.0f)
-            return Tactic::JumpDown({ x, 340.0f, floor });
+            return Tactic::Jump({ x, 340.0f, floor });
     }
 
     return Tactic::Move(beacon->GetPosition());

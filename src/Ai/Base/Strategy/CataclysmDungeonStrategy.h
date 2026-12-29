@@ -30,7 +30,7 @@ enum class Response
     VehicleCast,
     Land,
     UseObject,
-    JumpDown,
+    Jump,
     TurnAway,
     Cast
 };
@@ -46,7 +46,7 @@ struct Tactic
 
     static Tactic Move(Position const& dest) { return { Response::Move, dest, {} }; }
     static Tactic Hold() { return { Response::Hold, {}, {} }; }
-    static Tactic JumpDown(Position const& dest) { return { Response::JumpDown, dest, {} }; }
+    static Tactic Jump(Position const& dest) { return { Response::Jump, dest, {} }; }
     static Tactic UseObject(GameObject* object);
     static Tactic TurnAway(Unit* caster);
     static Tactic Focus(Unit* target);
@@ -66,6 +66,8 @@ Creature* FindEnemy(Player* bot, uint32 entry, float range);
 void AddHazards(Player* bot, std::vector<Hazard>& hazards, uint32 entry, float radius);
 Tactic Avoid(Player* bot, std::vector<Hazard> const& hazards, Position const* center = nullptr,
     float radius = 0.0f, float heightTolerance = 0.0f);
+Tactic StepAside(Player* bot, Creature* source, float arc, float range, std::vector<Hazard> const& hazards = {},
+    float maxRadius = 40.0f);
 Tactic PositionAt(Player* bot, Position const& dest, float tolerance = 1.5f);
 Tactic CastAvailable(PlayerbotAI* ai, Unit* target, std::initializer_list<uint32> spells);
 Tactic Interrupt(PlayerbotAI* ai, Unit* caster);
@@ -73,7 +75,7 @@ bool UpdateMakersLift(PlayerbotAI* ai);
 Tactic GrimBatol(PlayerbotAI* ai);
 Tactic HallsOfOrigination(PlayerbotAI* ai);
 Tactic LostCityOfTheTolvir(PlayerbotAI* ai);
-Tactic Stonecore(Player* bot);
+Tactic Stonecore(PlayerbotAI* ai);
 Tactic VortexPinnacle(PlayerbotAI* ai);
 
 class EncounterTrigger : public Trigger

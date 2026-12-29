@@ -54,7 +54,7 @@ Tactic ChooseTactic(PlayerbotAI* ai)
         case 670:
             return GrimBatol(ai);
         case 725:
-            return Stonecore(bot);
+            return Stonecore(ai);
         case 755:
             return LostCityOfTheTolvir(ai);
         default:
@@ -90,7 +90,7 @@ public:
         // Reaching a target, facing it, or stopping to cast on the way back
         // can cancel a point move before the bot has left the damage area.
         bool escaping = MovingToSafety(bot, context) || tactic.response == Response::Move ||
-                        tactic.response == Response::JumpDown || tactic.response == Response::TurnAway;
+                        tactic.response == Response::Jump || tactic.response == Response::TurnAway;
         if (escaping && (name == "set facing" || dynamic_cast<CastSpellAction*>(action)))
             return 0.0f;
 
@@ -277,6 +277,37 @@ Tactic Avoid(Player* bot, std::vector<Hazard> const& hazards, Position const* ce
     return {};
 }
 
+// Find the nearer side of the cone. Keep the bot on the same floor and
+// check both flanks, since one can be blocked by a cave-in or a wall.
+Tactic StepAside(Player* bot, Creature* source, float arc, float range, std::vector<Hazard> const& hazards, float maxRadius)
+{
+    float distance = bot->GetExactDist2d(source);
+    // The core also hits targets inside the caster's immediate boundary,
+    // even at its back. Leave a little room for the end of the path.
+    if (distance > range + 1.0f || (distance > 3.0f && !source->HasInArc(arc + 0.2f, bot)))
+        return {};
+
+    float side = std::sin(source->GetRelativeAngle(bot)) >= 0 ? 1.0f : -1.0f;
+    for (float offset : { 0.35f, 0.8f, 1.4f })
+        for (float sign : { side, -side })
+        {
+            float angle = source->GetOrientation() + sign * (arc / 2.0f + offset);
+            float radius = std::clamp(distance * 0.85f, offset < 1.0f ? 4.5f : 8.0f, maxRadius);
+            Position pos = { source->GetPositionX() + radius * std::cos(angle),
+                             source->GetPositionY() + radius * std::sin(angle), source->GetPositionZ() };
+            if (std::any_of(hazards.begin(), hazards.end(), [&](Hazard const& h)
+                {
+                    return pos.GetExactDist2d(h.center) < h.radius;
+                }))
+                continue;
+
+            if (Tactic move = PositionAt(bot, pos, 0.5f); move.response == Response::Move)
+                return move;
+        }
+
+    return {};
+}
+
 bool EncounterTrigger::IsActive()
 {
     _tactic = ChooseTactic(botAI);
@@ -291,7 +322,7 @@ bool EncounterTrigger::IsActive()
         case Response::VehicleCast:
         case Response::Land:
             return true;
-        case Response::JumpDown:
+        case Response::Jump:
         case Response::Move:
             if (!botAI->CanMove() || botAI->HasStrategy("stay", BOT_STATE_COMBAT))
             {
@@ -334,14 +365,14 @@ bool EncounterAction::Execute(Event /*event*/)
             if (Unit* caster = botAI->GetUnit(tactic.target))
                 return botAI->CastSpell(tactic.spellId, caster);
             return false;
-        case Response::JumpDown:
+        case Response::Jump:
         {
             if (!botAI->CanMove() || botAI->HasStrategy("stay", BOT_STATE_COMBAT) ||
                 bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE)
                 return false;
 
             float drop = bot->GetPositionZ() - tactic.point.GetPositionZ();
-            if (drop <= 0.0f || drop > 28.0f || bot->GetExactDist2d(tactic.point) > 17.0f)
+            if (drop < -0.5f || drop > 28.0f || bot->GetExactDist2d(tactic.point) > 17.0f || bot->GetExactDist(tactic.point) < 0.1f)
                 return false;
 
             if (bot->IsNonMeleeSpellCast(false))

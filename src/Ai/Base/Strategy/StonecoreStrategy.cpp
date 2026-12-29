@@ -8,7 +8,10 @@
 #include "Creature.h"
 #include "DynamicObject.h"
 #include "InstanceScript.h"
+#include "MotionMaster.h"
 #include "Player.h"
+#include "PlayerbotAI.h"
+#include "Spell.h"
 #include "SpellAuras.h"
 
 namespace CataclysmDungeons
@@ -44,7 +47,13 @@ enum StonecoreSpells
     SpikeShield      = 78835,
     Shatter          = 78807,
     EnergyShield     = 79050,
-    SeismicShard     = 80511
+    SeismicShard     = 80511,
+    ForceGrip        = 79351,
+    ForceOfEarth     = 81459,
+    Quake            = 81008,
+    SpinningSlash    = 81568,
+    Shockwave        = 80195,
+    Flay             = 79922
 };
 
 Tactic DodgeShatter(Player* bot, Creature* boss)
@@ -95,10 +104,82 @@ Tactic DodgeCorborus(Player* bot, Creature* boss)
 
     return {};
 }
+
+// Client jumps last about 0.73 s. A short hop on level ground keeps the
+// server following the same arc, even for a stationary melee player.
+Tactic JumpQuake(Player* bot)
+{
+    if (bot->IsFalling())
+        return {};
+
+    for (uint8 i = 0; i < 4; ++i)
+    {
+        float angle = bot->GetOrientation() + i * float(M_PI) / 2.0f;
+        float x = bot->GetPositionX() + std::cos(angle);
+        float y = bot->GetPositionY() + std::sin(angle);
+        float z = bot->GetPositionZ();
+        float floor = bot->GetMapHeight(x, y, z + 1.0f, true, 3.0f);
+        if (std::abs(floor - z) <= 0.5f && bot->IsWithinLOS(x, y, floor + 1.0f))
+            return Tactic::Jump({ x, y, floor });
+    }
+
+    return {};
 }
 
-Tactic Stonecore(Player* bot)
+Tactic StonecorePacks(PlayerbotAI* ai)
 {
+    Player* bot = ai->GetBot();
+    std::vector<Creature*> enemies;
+    bot->GetCreatureListWithEntryInGrid(enemies, 0, 80.0f);
+    std::vector<Hazard> hazards;
+    bool wait = false;
+    Creature* cone = nullptr;
+    for (Creature* enemy : enemies)
+    {
+        if (!enemy->IsAlive() || !enemy->IsInCombat())
+            continue;
+
+        if (Spell* spell = enemy->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+        {
+            if (spell->GetSpellInfo()->Id == Quake && spell->GetRemainingCastTime() <= 550 && bot->IsWithinLOSInMap(enemy))
+                return JumpQuake(bot);
+
+            if (spell->GetSpellInfo()->Id == ForceOfEarth)
+                if (Tactic stop = Interrupt(ai, enemy); stop.response != Response::None)
+                    return stop;
+        }
+
+        if (!bot->IsWithinDistInMap(enemy, 22.0f))
+            continue;
+
+        if (enemy->HasAura(SpinningSlash))
+        {
+            hazards.push_back({ enemy->GetPosition(), 6.5f });
+            if (enemy == bot->GetVictim())
+                wait = true;
+        }
+        else if (enemy->HasAura(Flay) || Casting(enemy) == Flay || Casting(enemy) == Shockwave)
+            cone = enemy;
+    }
+
+    if (cone)
+        if (Tactic move = StepAside(bot, cone, float(M_PI), Casting(cone) == Shockwave ? 20.0f : 4.0f, hazards);
+            move.response == Response::Move)
+            return move;
+
+    if (Tactic dodge = Avoid(bot, hazards); dodge.response != Response::None)
+        return dodge;
+
+    return wait ? Tactic::Hold() : Tactic{};
+}
+}
+
+Tactic Stonecore(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE)
+        return Tactic::Hold();
+
     InstanceScript* instance = bot->GetInstanceScript();
     if (!instance)
         return {};
@@ -138,18 +219,31 @@ Tactic Stonecore(Player* bot)
         if (DynamicObject* shard = boss->GetDynObject(SeismicShard))
             hazards.push_back({ shard->GetPosition(), 5.5f });
 
-        if (Tactic dodge = Avoid(bot, hazards); dodge.response != Response::None)
+        // A melee player holding at the edge of a well can still
+        // interrupt the grip without stepping into the well.
+        Tactic dodge = Avoid(bot, hazards);
+        if (dodge.response == Response::Move)
+            return dodge;
+
+        if (Casting(boss) == ForceGrip)
+            if (Tactic stop = Interrupt(ai, boss); stop.response != Response::None)
+                return stop;
+
+        if (dodge.response == Response::Hold)
             return dodge;
 
         if (boss->HasAura(EnergyShield) && !IsHealer(bot))
             if (Creature* follower = FindEnemy(bot, DevoutFollower, 35.0f))
                 return Tactic::Focus(follower);
+
+        return {};
     }
-    else if (!IsTank(bot) && !IsHealer(bot) && instance->GetBossState(Slabhide) == DONE)
+
+    if (!IsTank(bot) && !IsHealer(bot) && instance->GetBossState(Slabhide) == DONE)
         if (Creature* sentry = FindEnemy(bot, StonecoreSentry, 30.0f))
             if (bot->IsInCombat() || (sentry->GetVictim() && bot->IsInPartyWith(sentry->GetVictim())))
                 return Tactic::Focus(sentry);
 
-    return {};
+    return bot->IsInCombat() ? StonecorePacks(ai) : Tactic{};
 }
 }

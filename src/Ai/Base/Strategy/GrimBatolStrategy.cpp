@@ -271,38 +271,6 @@ Tactic Snare(PlayerbotAI* ai, Creature* target)
     return CastAvailable(ai, target, { 5116, 45524, 8056, 31589, 18223, 1715, 2974 });
 }
 
-// Find the nearer side of the cone. Keep the bot on the same floor and
-// check both flanks, since one can be blocked by a cave-in or a wall.
-Tactic StepAside(Player* bot, Creature* source, float arc, float range, std::vector<Hazard> const& hazards = {},
-                 float maxRadius = 40.0f)
-{
-    float distance = bot->GetExactDist2d(source);
-    // The core also hits targets inside the caster's immediate boundary,
-    // even at its back. Leave a little room for the end of the path.
-    if (distance > range + 1.0f || (distance > 3.0f && !source->HasInArc(arc + 0.2f, bot)))
-        return {};
-
-    float side = std::sin(source->GetRelativeAngle(bot)) >= 0 ? 1.0f : -1.0f;
-    for (float offset : { 0.35f, 0.8f, 1.4f })
-        for (float sign : { side, -side })
-        {
-            float angle = source->GetOrientation() + sign * (arc / 2.0f + offset);
-            float radius = std::clamp(distance * 0.85f, offset < 1.0f ? 4.5f : 8.0f, maxRadius);
-            Position pos = { source->GetPositionX() + radius * std::cos(angle),
-                             source->GetPositionY() + radius * std::sin(angle), source->GetPositionZ() };
-            if (std::any_of(hazards.begin(), hazards.end(), [&](Hazard const& h)
-                {
-                    return pos.GetExactDist2d(h.center) < h.radius;
-                }))
-                continue;
-
-            if (Tactic move = PositionAt(bot, pos, 0.5f); move.response == Response::Move)
-                return move;
-        }
-
-    return {};
-}
-
 Tactic GeneralUmbriss(Player* bot, Creature* boss)
 {
     uint32 cast = Casting(boss);
