@@ -32,6 +32,27 @@ Features include:
 
 We also have a **[Discord server](https://discord.gg/NQm5QShwf9)** where you can discuss the project, ask questions, and get involved in the community!
 
+## Queue-only random bots on ShatterCore
+
+Build ShatterCore's `playerbots` branch together with this module's `port-4.3.4` branch. Edit the existing settings in `etc/modules/playerbots.conf`, add the new option and restart the worldserver.
+
+```ini
+AiPlayerbot.Enabled = 1
+AiPlayerbot.RandomBotAutologin = 1
+AiPlayerbot.RandomBotQueueOnly = 1
+AiPlayerbot.RandomBotJoinLfg = 1
+AiPlayerbot.RandomBotJoinBG = 1
+AiPlayerbot.RandomBotAutoJoinBG = 0
+```
+
+Keep automatic login enabled so the server can bring characters online on demand. Set either `RandomBotJoinLfg` or `RandomBotJoinBG` to 0 to disable that queue type. Set `RandomBotQueueOnly` back to 0 to restore the usual world population. The default is 0.
+
+- The server logs in random characters when a player queues. Waiting bots are hidden outdoors and do not roam or join world chat. Manually added characters and `.bot addclass` companions work as usual.
+- Dungeon Finder fills vacancies in five-player groups using the party's eligible dungeons and the bots' actual specializations. Normal dungeon locks apply.
+- Battlegrounds use the player's level bracket and the battleground's team minimum. Rated arenas require a full player party with a valid arena team. Bots supply an opposing team. The server can create a persistent team from unassigned random characters if the configured team count allows it.
+- `MaxRandomBots` caps concurrent random bots. Keep it high enough to provide the required factions, levels and roles. Existing characters keep their levels. New characters can be initialized at a queued player's level within the configured limits. A queue can still wait if the pool lacks eligible bots.
+- Cancelling the last queue releases waiting bots. Dungeon bots remain with their group until the last player leaves. PvP bots leave when the match ends. World population targets and autonomous battleground starts are inactive in this mode.
+
 ## Installation
 
 Supported platforms are Ubuntu, Windows, and macOS. Other Linux distributions may work, but may not receive support.

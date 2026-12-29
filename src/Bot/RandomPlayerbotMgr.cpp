@@ -174,7 +174,10 @@ double botPIDImpl::calculate(double setpoint, double pv)
 
 botPIDImpl::~botPIDImpl() {}
 
-uint32 RandomPlayerbotMgr::GetMaxAllowedBotCount() { return GetEventValue(0, "bot_count"); }
+uint32 RandomPlayerbotMgr::GetMaxAllowedBotCount()
+{
+    return sPlayerbotAIConfig.randomBotQueueOnly ? sPlayerbotAIConfig.maxRandomBots : GetEventValue(0, "bot_count");
+}
 
 void RandomPlayerbotMgr::LogPlayerLocation()
 {
@@ -301,6 +304,13 @@ void RandomPlayerbotMgr::UpdateAIInternal(uint32 /*elapsed*/, bool /*minimal*/)
         LOG_INFO("playerbots", "---------------------------------------");
         ScaleBotActivity();
     }*/
+
+    if (sPlayerbotAIConfig.randomBotQueueOnly)
+    {
+        SetNextCheckDelay(1000);
+        UpdateQueueBots(sPlayerbotAIConfig.maxRandomBots);
+        return;
+    }
 
     uint32 maxAllowedBotCount = GetEventValue(0, "bot_count");
     if (!maxAllowedBotCount || (maxAllowedBotCount < sPlayerbotAIConfig.minRandomBots ||
@@ -1457,6 +1467,8 @@ bool RandomPlayerbotMgr::ProcessBot(uint32 bot)
 
 bool RandomPlayerbotMgr::ProcessBot(Player* bot)
 {
+    if (bot->GetSession()->IsQueueOnlyBot())
+        return false;
 
     PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot);
     if (!botAI)
@@ -1612,6 +1624,9 @@ static void EnsureIntroQuestRewarded(Player* bot)
 
 void RandomPlayerbotMgr::RandomTeleport(Player* bot, std::vector<WorldLocation>& locs, bool hearth)
 {
+    if (bot->GetSession()->IsQueueOnlyBot())
+        return;
+
     // ignore when alrdy teleported or not in the world yet.
     if (bot->IsBeingTeleported() || !bot->IsInWorld())
         return;
@@ -1810,8 +1825,28 @@ void RandomPlayerbotMgr::Init()
     if (sPlayerbotAIConfig.addClassCommand)
         sRandomPlayerbotMgr.PrepareAddclassCache();
 
-    if (sPlayerbotAIConfig.randomBotJoinBG)
+    if (sPlayerbotAIConfig.randomBotJoinBG && !sPlayerbotAIConfig.randomBotQueueOnly)
         sRandomPlayerbotMgr.LoadBattleMastersCache();
+
+    if (sPlayerbotAIConfig.randomBotQueueOnly && sPlayerbotAIConfig.randomBotAutologin)
+    {
+        queueCandidates.clear();
+        // Account type 1 is the random population. Never borrow from .bot addclass or player accounts.
+        for (uint32 account : rndBotTypeAccounts)
+        {
+            if (!sPlayerbotAIConfig.IsInRandomAccountList(account))
+                continue;
+
+            auto* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHARS_BY_ACCOUNT_ID);
+            stmt->SetData(0, account);
+            if (PreparedQueryResult rows = CharacterDatabase.Query(stmt))
+                do
+                    queueCandidates.push_back(ObjectGuid::Create<HighGuid::Player>((*rows)[0].Get<uint32>()));
+                while (rows->NextRow());
+        }
+        std::shuffle(queueCandidates.begin(), queueCandidates.end(), std::mt19937(std::random_device{}()));
+        LOG_INFO("playerbots", "Queue-only mode: {} random characters available", queueCandidates.size());
+    }
 
     PlayerbotsDatabase.Execute("DELETE FROM playerbots_random_bots WHERE event = 'add'");
 }
@@ -1936,6 +1971,11 @@ void RandomPlayerbotMgr::IncreaseLevel(Player* bot)
 
 void RandomPlayerbotMgr::RandomizeFirst(Player* bot)
 {
+    InitializeBot(bot, 0);
+}
+
+void RandomPlayerbotMgr::InitializeBot(Player* bot, uint8 queueLevel)
+{
     PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot);
     if (!botAI)
         return;
@@ -1945,7 +1985,7 @@ void RandomPlayerbotMgr::RandomizeFirst(Player* bot)
         maxLevel = sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL);
 
     // if lvl sync is enabled, max level is limited by online players lvl
-    if (sPlayerbotAIConfig.syncLevelWithPlayers)
+    if (!queueLevel && sPlayerbotAIConfig.syncLevelWithPlayers)
         maxLevel = std::max(sPlayerbotAIConfig.randomBotMinLevel,
                             std::min(playersLevel, sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL)));
 
@@ -1960,7 +2000,9 @@ void RandomPlayerbotMgr::RandomizeFirst(Player* bot)
 
     uint32 level;
 
-    if (sPlayerbotAIConfig.downgradeMaxLevelBot && bot->getLevel() >= sPlayerbotAIConfig.randomBotMaxLevel)
+    if (queueLevel)
+        level = std::clamp<uint32>(queueLevel, minLevel, maxLevel);
+    else if (sPlayerbotAIConfig.downgradeMaxLevelBot && bot->getLevel() >= sPlayerbotAIConfig.randomBotMaxLevel)
     {
         if (bot->getClass() == CLASS_DEATH_KNIGHT)
         {
@@ -2026,7 +2068,8 @@ void RandomPlayerbotMgr::RandomizeFirst(Player* bot)
     if (pmo)
         pmo->finish();
 
-    RandomTeleportForLevel(bot);
+    if (!bot->GetSession()->IsQueueOnlyBot())
+        RandomTeleportForLevel(bot);
 }
 
 void RandomPlayerbotMgr::RandomizeMin(Player* bot)
@@ -2585,7 +2628,7 @@ void RandomPlayerbotMgr::OnPlayerLogout(Player* player)
 
 void RandomPlayerbotMgr::OnBotLoginInternal(Player* const bot)
 {
-    if (_isBotLogging)
+    if (_isBotLogging && !bot->GetSession()->IsQueueOnlyBot())
     {
         LOG_INFO("playerbots", "{}/{} Bot {} logged in", playerBots.size(),
                  sRandomPlayerbotMgr.GetMaxAllowedBotCount(), bot->GetName().c_str());
@@ -2597,7 +2640,7 @@ void RandomPlayerbotMgr::OnBotLoginInternal(Player* const bot)
     }
 
     // Run guild recovery/assignment at login to handle empty guild tables after restart.
-    if (sPlayerbotAIConfig.randomBotGuildCount > 0)
+    if (!bot->GetSession()->IsQueueOnlyBot() && sPlayerbotAIConfig.randomBotGuildCount > 0)
     {
         PlayerbotFactory factory(bot, bot->getLevel());
         factory.InitGuild();

@@ -86,6 +86,12 @@ AiPlayerbot.Enabled = 1
 # Enable randombot system
 AiPlayerbot.RandomBotAutologin = 1
 
+# Log random bots in only for real players' Dungeon Finder, battleground and rated arena queues.
+# Requires RandomBotAutologin. Set RandomBotJoinLfg and/or RandomBotJoinBG to 1.
+# Waiting bots are hidden outdoors. RandomBotAutoJoinBG and world population targets are ignored.
+# MaxRandomBots caps concurrent bots. Manually summoned bots are unaffected. Restart to change mode.
+AiPlayerbot.RandomBotQueueOnly = 0
+
 # Randombot count
 AiPlayerbot.MinRandomBots = 500
 AiPlayerbot.MaxRandomBots = 500

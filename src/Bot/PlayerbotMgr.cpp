@@ -211,6 +211,8 @@ void PlayerbotHolder::HandlePlayerBotLoginCallback(PlayerbotLoginQueryHolder con
 
     // ShatterCore: HandlePlayerLogin is the TC login entry point; bots bypass the
     // 4.3.4 connect-to-instance redirect entirely (no socket to reconnect)
+    botSession->SetQueueOnlyBot(sPlayerbotAIConfig.randomBotQueueOnly && !holder.GetMasterAccountId() &&
+                                sRandomPlayerbotMgr.IsRandomBot(holder.GetGuid().GetCounter()));
     botSession->LoadPermissions();
     botSession->HandlePlayerLogin(holder);
 
@@ -624,6 +626,9 @@ void PlayerbotHolder::OnBotLogin(Player* const bot)
         PlayerbotFactory factory(bot, master->getLevel(), ITEM_QUALITY_LEGENDARY, mixedGearScore);
         factory.Randomize(false);
     }
+
+    if (bot->GetSession()->IsQueueOnlyBot())
+        return;
 
     // bots join World chat if not solo oriented
     if (bot->getLevel() >= 10 && sRandomPlayerbotMgr.IsRandomBot(bot) && GET_PLAYERBOT_AI(bot) &&

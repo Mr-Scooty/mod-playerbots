@@ -18,9 +18,10 @@ public:
     bool Execute(Event event) override;
     bool isUseful() override;
 
+    uint32 GetRoles();
+
 protected:
     bool JoinLFG();
-    uint32 GetRoles();
 };
 
 class LfgAcceptAction : public LfgJoinAction

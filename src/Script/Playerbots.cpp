@@ -115,7 +115,9 @@ public:
                     "|cffcccccchttps://github.com/mod-playerbots/mod-playerbots|r");
             }
 
-            if (sPlayerbotAIConfig.enabled || sPlayerbotAIConfig.randomBotAutologin)
+            if (sPlayerbotAIConfig.randomBotQueueOnly && sPlayerbotAIConfig.randomBotAutologin)
+                ChatHandler(player->GetSession()).SendSysMessage("|cff00ff00Playerbots:|r Random bots are available through queues only.");
+            else if (sPlayerbotAIConfig.enabled || sPlayerbotAIConfig.randomBotAutologin)
             {
                 std::string maxAllowedBotCount = std::to_string(sRandomPlayerbotMgr.GetMaxAllowedBotCount());
 

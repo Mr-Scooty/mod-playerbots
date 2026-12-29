@@ -113,6 +113,7 @@ public:
 
     uint32 openGoSpell;
     bool randomBotAutologin;
+    bool randomBotQueueOnly = false;
     bool botAutologin;
     std::string randomBotMapsAsString;
     float probTeleToBankers;

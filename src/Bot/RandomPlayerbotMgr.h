@@ -234,6 +234,11 @@ private:
     time_t DelayLoginBotsTimer;
     time_t printStatsTimer;
     uint32 AddRandomBots();
+    void UpdateQueueBots(uint32 limit);
+    void InitializeBot(Player* bot, uint8 queueLevel);
+    std::vector<ObjectGuid> queueCandidates;
+    std::map<ObjectGuid, uint8> queueLevels;
+    std::map<ObjectGuid, time_t> queueRetry;
     bool ProcessBot(uint32 bot);
     void ScheduleRandomize(uint32 bot, uint32 time);
     void RandomTeleport(Player* bot);

@@ -267,6 +267,9 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         bot->GetSession()->isLogingOut() || bot->IsDuringRemoveFromWorld())
         return;
 
+    if (bot->GetPhaseShift().IsIsolated())
+        return;
+
     // Handle cheat options (set bot health and power if cheats are enabled)
     if (bot->IsAlive() &&
         (static_cast<uint32>(GetCheat()) > 0 || static_cast<uint32>(sPlayerbotAIConfig.botCheatMask) > 0))
@@ -612,7 +615,7 @@ void PlayerbotAI::HandleCommands()
 std::map<std::string, ChatMsg> chatMap;
 void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fromPlayer, const uint32 lang)
 {
-    if (!bot)
+    if (!bot || bot->GetPhaseShift().IsIsolated())
         return;
 
     std::string filtered = text;
@@ -811,8 +814,10 @@ void PlayerbotAI::HandleTeleportAck()
             return;
         }
 
-        // apply instance-related strategies after map attach
-        if (sPlayerbotAIConfig.applyInstanceStrategies)
+        // Rebuild instance-specific strategies once the destination map is attached.
+        if (bot->GetSession()->IsQueueOnlyBot())
+            ResetStrategies(false);
+        else if (sPlayerbotAIConfig.applyInstanceStrategies)
             ApplyInstanceStrategies(bot->GetMapId(), true);
 
         if (sPlayerbotAIConfig.restrictHealerDPS)
@@ -972,6 +977,9 @@ bool PlayerbotAI::IsAllowedCommand(std::string const text)
 
 void PlayerbotAI::HandleCommand(uint32 type, std::string const text, Player* fromPlayer)
 {
+    if (!bot || bot->GetPhaseShift().IsIsolated())
+        return;
+
     if (!GetSecurity()->CheckLevelFor(PLAYERBOT_SECURITY_INVITE, type != CHAT_MSG_WHISPER, fromPlayer))
         return;
 
@@ -1144,6 +1152,11 @@ void PlayerbotAI::HandleBotOutgoingPacket(WorldPacket const& packet)
         return;
 
     if (!bot || !bot->IsInWorld() || bot->IsDuringRemoveFromWorld())
+        return;
+
+    if (bot->GetPhaseShift().IsIsolated() ||
+        (bot->GetSession()->IsQueueOnlyBot() && (packet.GetOpcode() == SMSG_BATTLEFIELD_STATUS ||
+            packet.GetOpcode() == SMSG_LFG_PROPOSAL_UPDATE || packet.GetOpcode() == SMSG_LFG_ROLE_CHECK_UPDATE)))
         return;
 
     switch (packet.GetOpcode())

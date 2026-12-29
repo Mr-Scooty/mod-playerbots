@@ -595,8 +595,14 @@ void PlayerbotFactory::Randomize(bool incremental)
 
     if (!incremental)
     {
-        ClearSkills();
-        ClearSpells();
+        // A new queue recruit still has its racial and class proficiencies.
+        // Removing a saved skill marks it deleted until the next character
+        // save, so equipment checks would reject even its preferred armor.
+        if (!bot->GetSession()->IsQueueOnlyBot())
+        {
+            ClearSkills();
+            ClearSpells();
+        }
         ResetQuests();
         if (!sPlayerbotAIConfig.equipAndSpecPersistence ||
             level < sPlayerbotAIConfig.equipAndSpecPersistenceLevel)
@@ -793,7 +799,7 @@ void PlayerbotFactory::Randomize(bool incremental)
 
     pmo = sPerfMonitor.start(PERF_MON_RNDBOT, "PlayerbotFactory_Guilds");
     // bot->SaveToDB(false);
-    if (sPlayerbotAIConfig.randomBotGuildCount > 0)
+    if (!bot->GetSession()->IsQueueOnlyBot() && sPlayerbotAIConfig.randomBotGuildCount > 0)
     {
         LOG_DEBUG("playerbots", "Initializing guilds...");
         InitGuild();
@@ -802,7 +808,7 @@ void PlayerbotFactory::Randomize(bool incremental)
     if (pmo)
         pmo->finish();
 
-    if (bot->getLevel() >= 70)
+    if (!bot->GetSession()->IsQueueOnlyBot() && bot->getLevel() >= 70)
     {
         pmo = sPerfMonitor.start(PERF_MON_RNDBOT, "PlayerbotFactory_Arenas");
         // LOG_INFO("playerbots", "Initializing arena teams...");
