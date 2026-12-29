@@ -13,6 +13,7 @@
 #include "Player.h"
 #include "PlayerbotAI.h"
 #include "Spell.h"
+#include "SpellAuras.h"
 #include "SpellHistory.h"
 #include "Vehicle.h"
 #include "WorldSession.h"
@@ -58,11 +59,15 @@ enum GrimBatolSpells
     EngulfingFlames        = 74039,
     GroundSiege            = 74634,
     Blitz                  = 74670,
+    BleedingWound          = 74846,
+    Frenzy                 = 74853,
+    ModgudsMalady          = 74837,
     PersonalPhalanx        = 74908,
     Encumbered             = 75007,
     InvocationDamage       = 75232,
     BurningShadowbolt      = 75245,
     ValionasFlame          = 75321,
+    ShadowGale             = 75664,
     SiphonEssence          = 75755,
     UmbralMending          = 75763,
     FeebleBody             = 75792,
@@ -271,8 +276,119 @@ Tactic Snare(PlayerbotAI* ai, Creature* target)
     return CastAvailable(ai, target, { 5116, 45524, 8056, 31589, 18223, 1715, 2974 });
 }
 
-Tactic GeneralUmbriss(Player* bot, Creature* boss)
+Tactic ProtectTank(PlayerbotAI* ai, Creature* boss)
 {
+    Player* bot = ai->GetBot();
+    if (boss->GetVictim() != bot || !bot->IsWithinMeleeRange(boss))
+        return {};
+
+    // Keep an attack speed slow and physical damage reduction on the boss.
+    // Do not spend rage or a global cooldown replacing an equivalent debuff.
+    float distance = bot->GetExactDist(boss);
+    if (!(boss->GetCreatureTemplate()->MechanicImmuneMask & (1u << (MECHANIC_SLOW_ATTACK - 1))) &&
+        !boss->HasAura(6343) && !boss->HasAura(55095) && !boss->HasAura(68055) && !boss->HasAura(58180))
+    {
+        if (distance < 8.0f)
+            if (Tactic clap = CastAvailable(ai, bot, { 6343 }); clap.response != Response::None)
+                return clap;
+        if (Tactic frost = CastAvailable(ai, boss, { 45477 }); frost.response != Response::None)
+            return frost;
+    }
+    if (distance < 10.0f && !boss->HasAura(1160) && !boss->HasAura(99) && !boss->HasAura(26017) && !boss->HasAura(81130))
+        if (Tactic demo = CastAvailable(ai, bot, { 1160, 99 }); demo.response != Response::None)
+            return demo;
+
+    // Prefer short cooldowns before Frenzy. Keep the major damage
+    // reductions available for the faster melee swings in the last 30%.
+    if (boss->HasAura(Frenzy) || bot->HealthBelowPct(35))
+        return TankCooldown(ai, true);
+
+    if (bot->HasAura(BleedingWound) || bot->HealthBelowPct(60))
+        return TankCooldown(ai, false);
+
+    return {};
+}
+
+Tactic HealTank(PlayerbotAI* ai, Creature* boss)
+{
+    // Blitz can change the boss target while the tank is still bleeding.
+    // Ordinary healing thresholds leave a nearly full tank taking ticks.
+    Player* tank = nullptr;
+    for (Group::MemberSlot const& member : ai->GetBot()->GetGroup()->GetMemberSlots())
+    {
+        Player* ally = ai->GetBot()->GetMap()->GetPlayer(member.guid);
+        if (!ally || !ally->IsAlive())
+            continue;
+
+        if (ally->HasAura(BleedingWound))
+        {
+            tank = ally;
+            break;
+        }
+        if (IsTank(ally) && boss->GetVictim() == ally)
+            tank = ally;
+    }
+
+    if (!tank)
+        return {};
+
+    bool bleeding = tank->HasAura(BleedingWound);
+    if (tank->HealthAbovePct(90) || (!bleeding && tank->HealthAbovePct(80)))
+        return {};
+
+    Player* healer = ai->GetBot();
+    if (healer->getClass() == CLASS_PALADIN && healer->GetPower(POWER_HOLY_POWER) >= 3)
+        if (Tactic glory = CastAvailable(ai, tank, { 85673 }); glory.response != Response::None)
+            return glory;
+
+    if (tank->HealthBelowPct(40))
+        if (Tactic quick = CastAvailable(ai, tank, { 47788, 33206, 633, 18562, 20473, 47540, 61295, 2061, 8936, 8004, 19750 });
+            quick.response != Response::None)
+            return quick;
+
+    if (healer->getClass() == CLASS_DRUID && tank->HealthAbovePct(55))
+        if (Tactic hot = MaintainLifebloom(ai, tank); hot.response != Response::None)
+            return hot;
+
+    if (!healer->HasAura(10060) && !healer->HasAura(80353) && !healer->HasAura(2825) && !healer->HasAura(32182))
+        if (Tactic infusion = CastAvailable(ai, healer, { 10060 }); infusion.response != Response::None)
+            return infusion;
+
+    if (Tactic instant = CastAvailable(ai, tank, { 47540, 18562, 20473, 61295 }); instant.response != Response::None)
+        return instant;
+
+    if (tank->HealthAbovePct(65) && !boss->HasAura(Frenzy))
+        if (Tactic small = CastAvailable(ai, tank, { 2050, 635, 331, 50464 }); small.response != Response::None)
+            return small;
+
+    return CastAvailable(ai, tank, { 2060, 82326, 77472, 5185, 2050, 635, 331, 50464 });
+}
+
+Tactic BurstDamage(PlayerbotAI* ai, Creature* boss)
+{
+    Player* bot = ai->GetBot();
+    if (bot->GetVictim() != boss || bot->HasAura(12472) || bot->HasAura(12042) ||
+        bot->HasAura(3045) || bot->HasAura(13750))
+        return {};
+
+    if (bot->getClass() == CLASS_ROGUE && bot->IsWithinMeleeRange(boss) && bot->GetPower(POWER_ENERGY) < 50)
+        return CastAvailable(ai, bot, { 13750 }); // Adrenaline Rush
+
+    if (PlayerbotAI::IsRanged(bot) && bot->IsWithinDistInMap(boss, 35.0f))
+        return CastAvailable(ai, bot, { 12472, 12042, 3045 }); // Icy Veins, Arcane Power, Rapid Fire
+
+    return {};
+}
+
+bool IsControlled(Creature* trogg)
+{
+    return trogg->IsPolymorphed() || trogg->HasAura(51514) || trogg->HasAura(2094) ||
+           trogg->HasAura(20066) || trogg->HasAura(3355) || trogg->HasAura(19386);
+}
+
+Tactic GeneralUmbriss(PlayerbotAI* ai, Creature* boss)
+{
+    Player* bot = ai->GetBot();
     uint32 cast = Casting(boss);
     if (cast == Blitz || boss->HasUnitState(UNIT_STATE_CHARGING))
         if (Creature* target = boss->FindNearestCreature(BlitzStalker, 60.0f))
@@ -289,25 +405,79 @@ Tactic GeneralUmbriss(Player* bot, Creature* boss)
         return Tactic::Hold();
     }
 
-    // The malignant trogg bursts on death. Let ranged damage deal with it
-    // first while the melee clear the other three around the group.
-    Creature* malignant = FindEnemy(bot, MalignantTrogg, 40.0f);
-    bool ranged = IsHealer(bot) || PlayerbotAI::IsRanged(bot);
+    // Modgud's Malady damages everyone near the dying trogg and the
+    // slow can prevent the next dodge. Magic dispels remove both effects.
+    for (Group::MemberSlot const& member : bot->GetGroup()->GetMemberSlots())
+        if (Player* ally = bot->GetMap()->GetPlayer(member.guid))
+            if (ally->IsAlive() && ally->HasAura(ModgudsMalady))
+                if (Tactic dispel = DispelAlly(ai, ally); dispel.response != Response::None)
+                    return dispel;
+
+    bool healer = IsHealer(bot);
+    bool tank = IsTank(bot);
+    bool ranged = healer || PlayerbotAI::IsRanged(bot);
+    Creature* malignant = FindEnemy(bot, MalignantTrogg, 45.0f);
+    if (malignant && IsControlled(malignant))
+    {
+        // Pull Umbriss out of cleave range of the controlled trogg. Stay
+        // on his landing so this cannot lead into the next Twilight pack.
+        if (tank && boss->GetVictim() == bot && bot->GetExactDist2d(malignant) < 12.0f)
+        {
+            static Position const landing = { -709.0f, -443.0f, 269.0f };
+            Tactic pull = Avoid(bot, { { malignant->GetPosition(), 14.0f } }, &landing, 17.0f, 1.0f);
+            if (pull.response == Response::Move)
+                return pull;
+        }
+        malignant = nullptr;
+    }
+
+    if (malignant && !tank && !healer && !malignant->HasAuraType(SPELL_AURA_PERIODIC_DAMAGE) &&
+        malignant->HealthAbovePct(85))
+        if (Tactic control = CastAvailable(ai, malignant, { 118, 51514, 20066, 19386, 2094 }); control.response != Response::None)
+            return control;
+
+    // Use the haste window for the approach to Frenzy and the burn itself.
+    if (boss->HealthBelowPct(50))
+    {
+        if (Tactic haste = PartyHaste(ai); haste.response != Response::None)
+            return haste;
+
+        if (!healer && !tank)
+            if (Tactic burn = BurstDamage(ai, boss); burn.response != Response::None)
+                return burn;
+    }
+
+    if (healer)
+        if (Tactic heal = HealTank(ai, boss); heal.response != Response::None)
+            return heal;
+
     if (malignant && ranged && malignant->GetVictim() != bot)
         if (Tactic dodge = Avoid(bot, { { malignant->GetPosition(), 9.0f } }); dodge.response == Response::Move)
             return dodge;
 
-    if (IsTank(bot) || IsHealer(bot))
+    if (healer)
         return {};
 
-    if (ranged && malignant)
-        return EngageAdd(bot, malignant);
-    if (Creature* trogg = FindEnemy(bot, SkardynTrogg, 40.0f))
-        return EngageAdd(bot, trogg);
-    if (malignant)
-        return EngageAdd(bot, malignant);
+    if (tank)
+    {
+        if (ai->GetState() != BOT_STATE_COMBAT && bot->IsValidAttackTarget(boss))
+            return Tactic::Focus(boss);
 
-    return {};
+        if (Tactic protect = ProtectTank(ai, boss); protect.response != Response::None)
+            return protect;
+    }
+    else if (!boss->HasAura(Frenzy))
+    {
+        if (ranged && malignant)
+            return EngageAdd(bot, malignant);
+        if (Creature* trogg = FindEnemy(bot, SkardynTrogg, 40.0f))
+            return EngageAdd(bot, trogg);
+        if (malignant)
+            return EngageAdd(bot, malignant);
+    }
+
+    // Do not chase the last adds through Frenzy or break crowd control.
+    return bot->IsValidAttackTarget(boss) ? EngageAdd(bot, boss) : Tactic{};
 }
 
 Tactic Forgemaster(Player* bot, Creature* boss)
@@ -414,13 +584,49 @@ Tactic Shadowburner(PlayerbotAI* ai, Creature* boss, Creature* dragon)
 
 Position const GaleCenter = { -731.1f, -828.0f, 232.5f };
 
+Tactic ShelterFromGale(PlayerbotAI* ai, Creature* boss, Creature* eye)
+{
+    Player* bot = ai->GetBot();
+    Position shelter = eye->GetPosition();
+    bool healer = IsHealer(bot);
+    bool melee = !healer && !PlayerbotAI::IsRanged(bot);
+
+    // The channel doubles damage taken by Erudax. If he is close enough,
+    // fight from his side of the five-yard eye without stepping outside.
+    float reach = bot->GetMeleeRange(boss);
+    float distance = eye->GetExactDist2d(boss);
+    if (melee && distance > reach - 1.0f && distance < reach + 3.0f)
+    {
+        float angle = eye->GetAngle(boss);
+        shelter.m_positionX += 3.5f * std::cos(angle);
+        shelter.m_positionY += 3.5f * std::sin(angle);
+    }
+
+    Tactic cover = TakeCover(bot, shelter, 1.0f);
+    if (cover.response != Response::Hold || !boss->HasAura(ShadowGale))
+        return cover;
+
+    if (Tactic haste = PartyHaste(ai); haste.response != Response::None)
+        return haste;
+
+    if (!healer && !IsTank(bot))
+        if (Tactic burn = BurstDamage(ai, boss); burn.response != Response::None)
+            return burn;
+
+    if (melee && !bot->IsWithinMeleeRange(boss))
+        if (Tactic shot = CastAvailable(ai, boss, { 57755, 16857, 31935, 45477, 2764, 3018 }); shot.response != Response::None)
+            return shot;
+
+    return cover;
+}
+
 Tactic DukeOfBelow(PlayerbotAI* ai, Creature* boss)
 {
     Player* bot = ai->GetBot();
     // The eye appears five seconds before the first pulse. Stay inside
     // the five-yard shelter through the end of the channel.
     if (Creature* eye = bot->FindNearestCreature(GaleEye, 130.0f))
-        return TakeCover(bot, *eye, 2.0f);
+        return ShelterFromGale(ai, boss, eye);
 
     if (Spell* cast = boss->GetCurrentSpell(CURRENT_GENERIC_SPELL))
         if (cast->GetSpellInfo()->Id == BindingShadows)
@@ -470,6 +676,19 @@ Tactic DukeOfBelow(PlayerbotAI* ai, Creature* boss)
 
     if (bot->HasAura(FeebleBody))
         return Tactic::Hold();
+
+    if (IsTank(bot))
+    {
+        if (ai->GetState() != BOT_STATE_COMBAT && bot->IsValidAttackTarget(boss))
+            return Tactic::Focus(boss);
+
+        if (Tactic protect = ProtectTank(ai, boss); protect.response != Response::None)
+            return protect;
+    }
+
+    if (IsHealer(bot))
+        if (Tactic heal = HealTank(ai, boss); heal.response != Response::None)
+            return heal;
 
     // Enfeebling Blow and threat changes can leave a different player
     // leading Erudax. Keep the group within a five-second run of the eye.
@@ -587,7 +806,7 @@ Tactic GrimBatol(PlayerbotAI* ai)
 
     if (instance->GetBossState(Umbriss) == IN_PROGRESS)
         if (Creature* boss = instance->GetCreature(Umbriss))
-            return GeneralUmbriss(bot, boss);
+            return GeneralUmbriss(ai, boss);
 
     if (instance->GetBossState(Throngus) == IN_PROGRESS)
         if (Creature* boss = instance->GetCreature(Throngus))
