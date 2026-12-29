@@ -233,7 +233,7 @@ void AddHazards(Player* bot, std::vector<Hazard>& hazards, uint32 entry, float r
             hazards.push_back({ effect->GetPosition(), radius });
 }
 
-Tactic Avoid(Player* bot, std::vector<Hazard> const& hazards, Position const* center, float radius)
+Tactic Avoid(Player* bot, std::vector<Hazard> const& hazards, Position const* center, float radius, float heightTolerance)
 {
     auto safe = [&](Position const& pos)
     {
@@ -267,6 +267,9 @@ Tactic Avoid(Player* bot, std::vector<Hazard> const& hazards, Position const* ce
                 continue;
 
             float floor = bot->GetMapHeight(x, y, z + 3.0f, true, 10.0f);
+            if (center && heightTolerance > 0.0f && std::abs(floor - center->GetPositionZ()) > heightTolerance)
+                continue;
+
             if (std::isfinite(floor) && std::abs(floor - z) <= 4.0f && bot->IsWithinLOS(x, y, floor + 1.0f))
                 return Tactic::Move({ x, y, floor });
         }

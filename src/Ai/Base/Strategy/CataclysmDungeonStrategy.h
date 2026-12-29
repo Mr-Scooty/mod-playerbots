@@ -64,7 +64,8 @@ bool IsHealer(Player* bot);
 uint32 Casting(Unit* unit);
 Creature* FindEnemy(Player* bot, uint32 entry, float range);
 void AddHazards(Player* bot, std::vector<Hazard>& hazards, uint32 entry, float radius);
-Tactic Avoid(Player* bot, std::vector<Hazard> const& hazards, Position const* center = nullptr, float radius = 0.0f);
+Tactic Avoid(Player* bot, std::vector<Hazard> const& hazards, Position const* center = nullptr,
+    float radius = 0.0f, float heightTolerance = 0.0f);
 Tactic PositionAt(Player* bot, Position const& dest, float tolerance = 1.5f);
 Tactic CastAvailable(PlayerbotAI* ai, Unit* target, std::initializer_list<uint32> spells);
 Tactic Interrupt(PlayerbotAI* ai, Unit* caster);

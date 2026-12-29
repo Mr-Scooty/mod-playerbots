@@ -65,6 +65,7 @@ enum LostCitySpells
     Countdown           = 85523
 };
 
+Position const Courtyard = { -10869.0f, -1369.0f, 15.4f };
 Position const Platform = { -10948.60f, -1400.09f, 35.6f };
 
 Tactic FollowWindTunnel(PlayerbotAI* ai, bool engaged)
@@ -130,6 +131,16 @@ Tactic GeneralHusam(Player* bot)
     for (Creature* wave : waves)
         if (wave->HasAura(ShockwaveVisual))
             hazards.push_back({ wave->GetPosition(), 5.5f });
+
+    // The raised bases of the pillars are in line of sight but have no
+    // chase path. Dodge along the flat part of the courtyard and step
+    // back onto it if Bad Intentions left us on one of the bases.
+    if (bot->GetExactDist2d(Courtyard) <= 46.0f)
+    {
+        if (std::abs(bot->GetPositionZ() - Courtyard.GetPositionZ()) > 0.75f)
+            hazards.push_back({ bot->GetPosition(), 1.0f });
+        return Avoid(bot, hazards, &Courtyard, 31.0f, 0.6f);
+    }
 
     return Avoid(bot, hazards);
 }
