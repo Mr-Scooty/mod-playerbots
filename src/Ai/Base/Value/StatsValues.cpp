@@ -12,7 +12,6 @@
 #include "Player.h"
 #include "Bag.h"
 #include "Item.h"
-#include "DatabaseEnv.h"
 #include "ObjectAccessor.h"
 
 Unit* HealthValue::GetTarget()
@@ -48,24 +47,15 @@ bool IsDeadValue::Calculate()
 bool PetIsDeadValue::Calculate()
 {
     if ((bot->getLevel() < 10 && bot->getClass() == CLASS_HUNTER) || bot->IsMounted())
-    {
         return false;
-    }
 
-    if (!bot->GetPet())
-    {
-        uint32 ownerid = bot->GetGUID().GetCounter();
-        QueryResult result = CharacterDatabase.Query("SELECT id FROM character_pet WHERE owner = {}", ownerid);
-        if (!result)
-            return false;
+    if (Pet* pet = bot->GetPet())
+        return !pet->IsAlive();
 
-        return true;
-    }
-
-    if (bot->GetPetGUID() && !bot->GetPet())
-        return true;
-
-    return bot->GetPet() && bot->GetPet()->getDeathState() != ALIVE;
+    // Revive Pet can also load the active hunter pet. A dismissed or
+    // stabled pet elsewhere in the owner's roster is not a dead pet.
+    PlayerPetData const* saved = bot->GetPlayerPetDataCurrent();
+    return saved && saved->Type == HUNTER_PET && !saved->SavedHealth;
 }
 
 bool PetIsHappyValue::Calculate() { return true; /* 4.3.4: pet happiness was removed */ }
