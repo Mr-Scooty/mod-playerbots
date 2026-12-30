@@ -34,7 +34,8 @@ enum class Response
     Jump,
     TurnAway,
     Cast,
-    Stop
+    Stop,
+    Gossip
 };
 
 // Trigger checks and action execution can be separated by other AI work.
@@ -46,6 +47,7 @@ struct Tactic
     ObjectGuid target;
     uint32 spellId = 0;
     bool interruptCast = false;
+    uint8 gossipOption = 0;
 
     static Tactic Move(Position const& dest) { return { Response::Move, dest, {} }; }
     static Tactic Dodge(Position const& dest) { return { Response::Move, dest, {}, 0, true }; }
@@ -90,6 +92,7 @@ Tactic DispelBossAura(PlayerbotAI* ai, Creature* boss, std::initializer_list<uin
 Tactic Interrupt(PlayerbotAI* ai, Unit* caster);
 bool UpdateDungeonLift(PlayerbotAI* ai);
 Tactic FollowDungeonRoute(PlayerbotAI* ai);
+bool UseDungeonShortcut(Player* bot, Creature* npc, uint8 option);
 Tactic ThroneOfTheTides(PlayerbotAI* ai);
 Tactic ShadowfangKeep(PlayerbotAI* ai);
 Tactic Deadmines(PlayerbotAI* ai);

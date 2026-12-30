@@ -885,6 +885,7 @@ bool EncounterTrigger::IsActive()
         case Response::UseObject:
         case Response::Cast:
         case Response::SpellClick:
+        case Response::Gossip:
         case Response::VehicleCast:
         case Response::Land:
             return true;
@@ -971,16 +972,20 @@ bool EncounterAction::Execute(Event /*event*/)
         case Response::Land:
             CheckMountStateAction::CompleteDismount(bot);
             return true;
+        case Response::Gossip:
         case Response::SpellClick:
-            if (Creature* npc = bot->GetNPCIfCanInteractWith(tactic.target, UNIT_NPC_FLAG_SPELLCLICK))
+        {
+            bool gossip = tactic.response == Response::Gossip;
+            if (Creature* npc = bot->GetNPCIfCanInteractWith(tactic.target, gossip ? UNIT_NPC_FLAG_GOSSIP : UNIT_NPC_FLAG_SPELLCLICK))
             {
                 // Do not resume the old approach to the boarding point on arrival.
                 bot->GetMotionMaster()->Clear();
                 bot->StopMoving();
                 AI_VALUE(LastMovement&, "last movement").clear();
-                return npc->HandleSpellClick(bot);
+                return gossip ? UseDungeonShortcut(bot, npc, tactic.gossipOption) : npc->HandleSpellClick(bot);
             }
             return false;
+        }
         case Response::Move:
         {
             if (MovingToSafety(bot, context) || !botAI->CanMove() || botAI->HasStrategy("stay", BOT_STATE_COMBAT))

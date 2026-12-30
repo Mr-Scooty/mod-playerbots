@@ -5,13 +5,21 @@
 
 #include "CataclysmDungeonStrategy.h"
 
+#include "Creature.h"
 #include "GameObject.h"
+#include "GossipDef.h"
+#include "InstanceScript.h"
 #include "Map.h"
 #include "MotionMaster.h"
+#include "NPCPackets.h"
+#include "Opcodes.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
+#include "SpellMgr.h"
 #include "Transport.h"
+#include "WorldSession.h"
 #include <cmath>
+#include <iterator>
 
 namespace CataclysmDungeons
 {
@@ -116,6 +124,58 @@ bool WalkOnDeck(PlayerbotAI* ai, GameObject* lift, float angle, float radius)
     bot->GetMotionMaster()->MovePoint(0, edge, false);
     return true;
 }
+
+constexpr uint32 HauntedStableHand = 51400;
+constexpr uint32 StableMenu = 12669;
+constexpr uint32 StableSpells[] = { 95300, 95303, 95305 };
+
+Tactic FollowToStable(Player* bot, Player* leader)
+{
+    Creature* hand = bot->FindNearestCreature(HauntedStableHand, 32.0f);
+    InstanceScript* instance = bot->GetInstanceScript();
+    if (!hand || !instance)
+        return {};
+
+    // The three menu options open after Silverlaine, Springvale and Walden.
+    // Use the actual spell destinations to follow the player's choice.
+    for (uint8 i = 0; i < std::size(StableSpells); ++i)
+    {
+        if (instance->GetBossState(i + 1) != DONE)
+            continue;
+
+        SpellTargetPosition const* dest = sSpellMgr->GetSpellTargetPosition(StableSpells[i], EFFECT_0);
+        if (!dest || dest->target_mapId != bot->GetMapId() ||
+            leader->GetExactDist(dest->target_X, dest->target_Y, dest->target_Z) > 24.0f)
+            continue;
+
+        if (!bot->GetNPCIfCanInteractWith(hand->GetGUID(), UNIT_NPC_FLAG_GOSSIP))
+            return Tactic::Move(hand->GetPosition());
+
+        return { Response::Gossip, {}, hand->GetGUID(), 0, false, i };
+    }
+
+    return {};
+}
+
+Tactic FollowThroughPortal(Player* bot, Player* leader, uint32 entrance, uint32 shortcut)
+{
+    // Each pair has a separate creature at either end. The instance enables
+    // spell-click on both only after Lady Naz'jar or Slabhide has died.
+    for (uint32 from : { entrance, shortcut })
+    {
+        Creature* portal = bot->FindNearestCreature(from, 48.0f);
+        if (!portal || !portal->HasFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK) ||
+            !leader->FindNearestCreature(from == entrance ? shortcut : entrance, 40.0f))
+            continue;
+
+        if (!bot->GetNPCIfCanInteractWith(portal->GetGUID(), UNIT_NPC_FLAG_SPELLCLICK))
+            return Tactic::Move(portal->GetPosition());
+
+        return Tactic::SpellClick(portal);
+    }
+
+    return {};
+}
 }
 
 // The regular transport scan handles moving boats. The lift is a static
@@ -170,11 +230,53 @@ bool UpdateDungeonLift(PlayerbotAI* ai)
     return true;
 }
 
+bool UseDungeonShortcut(Player* bot, Creature* npc, uint8 option)
+{
+    if (npc->GetEntry() != HauntedStableHand || option >= std::size(StableSpells))
+        return false;
+
+    WorldPackets::NPC::Hello hello{ WorldPacket(CMSG_GOSSIP_HELLO) };
+    hello.Unit = npc->GetGUID();
+    bot->GetSession()->HandleGossipHelloOpcode(hello);
+
+    GossipMenu const& menu = bot->PlayerTalkClass->GetGossipMenu();
+    if (bot->PlayerTalkClass->GetInteractionData().SourceGuid != npc->GetGUID() ||
+        menu.GetMenuId() != StableMenu || !menu.GetItem(option))
+        return false;
+
+    WorldPacket select(CMSG_GOSSIP_SELECT_OPTION);
+    select << npc->GetGUID() << StableMenu << uint32(option);
+    bot->GetSession()->HandleGossipSelectOptionOpcode(select);
+    return true;
+}
+
 Tactic FollowDungeonRoute(PlayerbotAI* ai)
 {
-    if (LiftEntry(ai->GetBot()))
-        return FollowOntoLift(ai);
+    Player* bot = ai->GetBot();
+    if (LiftEntry(bot))
+        if (Tactic lift = FollowOntoLift(ai); lift.response != Response::None)
+            return lift;
 
-    return {};
+    if (!bot->GetMap()->IsHeroic() || bot->GetTransport() || bot->GetVehicle() ||
+        (bot->GetMapId() != 33 && bot->GetMapId() != 643 && bot->GetMapId() != 725))
+        return {};
+
+    Player* leader = ai->GetMaster();
+    if (!leader || !leader->IsInWorld() || !leader->IsAlive() || leader->GetMap() != bot->GetMap() ||
+        leader->GetGroup() != bot->GetGroup() || leader->IsBeingTeleported() || leader->GetTransport() ||
+        bot->GetExactDist(leader) < 50.0f || !ai->HasRealPlayerMaster() || ai->HasStrategy("stay", BOT_STATE_NON_COMBAT))
+        return {};
+
+    switch (bot->GetMapId())
+    {
+        case 33:
+            return FollowToStable(bot, leader);
+        case 643:
+            return FollowThroughPortal(bot, leader, 51391, 51395);
+        case 725:
+            return FollowThroughPortal(bot, leader, 51396, 51397);
+        default:
+            return {};
+    }
 }
 }
