@@ -272,6 +272,12 @@ bool SaveHealingMana(Player* bot, CastSpellAction* cast)
         bot->GetPower(POWER_MANA) < bot->GetMaxPower(POWER_MANA) * 0.6f)
         return true;
 
+    // The default paladin rotation can spend 30% of base mana on
+    // Exorcism and 55% on Consecration between heals. Keep free casts.
+    if (bot->GetMap()->IsHeroic() && (spell == "exorcism" || spell == "consecration"))
+        if (SpellInfo const* info = sSpellMgr->GetSpellInfo(spell == "exorcism" ? 879 : 26573))
+            return info->CalcPowerCost(bot, info->GetSchoolMask()) > 0;
+
     if (spell == "flash of light" && bot->HasSpell(635))
         if (Unit* target = cast->GetTarget())
             return target->HealthAbovePct(50);
