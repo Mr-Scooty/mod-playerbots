@@ -10,6 +10,7 @@
 #include "Map.h"
 #include "Playerbots.h"
 #include "ServerFacade.h"
+#include <cmath>
 
 WorldLocation Formation::NullLocation = WorldLocation();
 
@@ -47,6 +48,22 @@ bool ValidateTargetContext(Unit* a, Unit* b)
     return ValidateTargetContext(a, b, unused);
 }
 
+static WorldLocation FormationPoint(Unit const* anchor, float x, float y, float z)
+{
+    // A failed height query on a raised platform can return the grid
+    // floor far below it. Never send an exact follow waypoint down there.
+    float height = anchor->GetPositionZ();
+    float maxDelta = anchor->GetExactDist2d(x, y) + 3.0f;
+    if (!std::isfinite(z) || std::abs(z - height) > maxDelta)
+    {
+        z = anchor->GetMapHeight(x, y, height + 3.0f, true, maxDelta + 3.0f) + anchor->GetHoverOffset();
+        if (!std::isfinite(z) || std::abs(z - height) > maxDelta || !anchor->IsWithinLOS(x, y, z + 1.0f))
+            return anchor->GetWorldLocation();
+    }
+
+    return WorldLocation(anchor->GetMapId(), x, y, z);
+}
+
 WorldLocation MoveAheadFormation::GetLocation()
 {
     Player* master = GetMaster();
@@ -57,30 +74,7 @@ WorldLocation MoveAheadFormation::GetLocation()
     if (Formation::IsNullLocation(loc))
         return loc;
 
-    float x = loc.GetPositionX();
-    float y = loc.GetPositionY();
-    float z = loc.GetPositionZ();
-
-    // if (master->isMoving())
-    // {
-    //     float ori = master->GetOrientation();
-    //     float x1 = x + sPlayerbotAIConfig.tooCloseDistance * cos(ori);
-    //     float y1 = y + sPlayerbotAIConfig.tooCloseDistance * sin(ori);
-    //     float ground = map->GetHeight(x1, y1, z);
-    //     if (ground > INVALID_HEIGHT)
-    //     {
-    //         x = x1;
-    //         y = y1;
-    //     }
-    // }
-
-    // float ground = map->GetHeight(x, y, z);
-    // if (ground <= INVALID_HEIGHT)
-    //     return Formation::NullLocation;
-
-    // z += CONTACT_DISTANCE;
-    // bot->UpdateAllowedPositionZ(x, y, z);
-    return WorldLocation(master->GetMapId(), x, y, z);
+    return FormationPoint(master, loc.GetPositionX(), loc.GetPositionY(), loc.GetPositionZ());
 }
 
 class MeleeFormation : public FollowFormation
@@ -197,7 +191,7 @@ public:
             target = master;
 
         Map* map = nullptr;
-        if (!ValidateTargetContext(master, bot, map))
+        if (!ValidateTargetContext(master, bot, map) || !ValidateTargetContext(target, bot))
             return Formation::NullLocation;
 
         float range = 2.0f;
@@ -233,7 +227,7 @@ public:
             target->UpdateAllowedPositionZ(x, y, z);
         }
 
-        return WorldLocation(bot->GetMapId(), x, y, z);
+        return FormationPoint(target, x, y, z);
     }
 };
 
@@ -400,7 +394,7 @@ public:
                 master->UpdateAllowedPositionZ(minX, minY, lz);
             }
 
-            return WorldLocation(bot->GetMapId(), minX, minY, lz);
+            return FormationPoint(master, minX, minY, lz);
         }
 
         if (!map->CheckCollisionAndGetValidCoords(master, master->GetPositionX(), master->GetPositionY(),
@@ -412,7 +406,7 @@ public:
             master->UpdateAllowedPositionZ(x, y, z);
         }
 
-        return WorldLocation(bot->GetMapId(), x, y, z);
+        return FormationPoint(master, x, y, z);
     }
 };
 
@@ -692,7 +686,7 @@ WorldLocation MoveFormation::MoveSingleLine(std::vector<Player*> line, float dif
             map->CheckCollisionAndGetValidCoords(master, master->GetPositionX(), master->GetPositionY(),
                                                  master->GetPositionZ(), lx, ly, lz);
 
-            return WorldLocation(bot->GetMapId(), lx, ly, lz);
+            return FormationPoint(master, lx, ly, lz);
         }
 
         ++index;
