@@ -33,7 +33,8 @@ enum class Response
     UseObject,
     Jump,
     TurnAway,
-    Cast
+    Cast,
+    Stop
 };
 
 // Trigger checks and action execution can be separated by other AI work.
@@ -88,6 +89,7 @@ Tactic DispelBossAura(PlayerbotAI* ai, Creature* boss, std::initializer_list<uin
 Tactic Interrupt(PlayerbotAI* ai, Unit* caster);
 bool UpdateMakersLift(PlayerbotAI* ai);
 Tactic ThroneOfTheTides(PlayerbotAI* ai);
+Tactic ShadowfangKeep(PlayerbotAI* ai);
 Tactic GrimBatol(PlayerbotAI* ai);
 Tactic HallsOfOrigination(PlayerbotAI* ai);
 Tactic LostCityOfTheTolvir(PlayerbotAI* ai);

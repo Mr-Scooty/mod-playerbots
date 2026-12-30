@@ -54,6 +54,8 @@ DungeonHandler GetDungeonHandler(Player* bot)
 
     switch (bot->GetMapId())
     {
+        case 33:
+            return bot->GetMap()->IsHeroic() ? ShadowfangKeep : nullptr;
         case 643:
             return bot->GetMap()->IsHeroic() ? ThroneOfTheTides : nullptr;
         case 644:
@@ -833,6 +835,7 @@ bool EncounterTrigger::IsActive()
             // has set the AI target and switched to the combat strategy.
             return botAI->GetState() != BOT_STATE_COMBAT || !bot->GetVictim() ||
                    bot->GetVictim()->GetGUID() != _tactic.target || AI_VALUE(Unit*, "current target") != bot->GetVictim();
+        case Response::Stop:
         case Response::TurnAway:
         case Response::UseObject:
         case Response::Cast:
@@ -875,6 +878,11 @@ bool EncounterAction::Execute(Event /*event*/)
                     return true;
                 }
             return false;
+        case Response::Stop:
+            bot->GetMotionMaster()->Clear();
+            bot->StopMoving();
+            AI_VALUE(LastMovement&, "last movement").clear();
+            return true;
         case Response::TurnAway:
             if (Unit* caster = botAI->GetUnit(tactic.target))
             {
