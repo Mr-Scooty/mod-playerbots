@@ -30,6 +30,8 @@ namespace
 {
 using namespace lfg;
 
+constexpr uint32 RandomCataclysmHeroic = 301;
+
 Player* FirstHumanMember(Group* group)
 {
     for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
@@ -66,6 +68,7 @@ struct DungeonRequest
     uint8 level;
     LfgDungeonSet dungeons;
     LfgRolesMap roles;
+    uint32 randomDungeon;
 
     bool Fits(ObjectGuid guid, uint8 role) const
     {
@@ -106,18 +109,28 @@ struct DungeonRequest
         LfgDungeonSet choices;
         if (queued)
         {
-            auto const& selected = sLFGMgr->GetSelectedDungeons(guid);
-            std::set_intersection(dungeons.begin(), dungeons.end(), selected.begin(), selected.end(),
+            // A random ticket holds the category, while its queue data holds
+            // the actual maps that passed the bot's own eligibility checks.
+            auto const* queue = sLFGMgr->GetQueueData(guid);
+            bool queuedRandom = sLFGMgr->GetSelectedDungeons(guid).count(RandomCataclysmHeroic) != 0;
+            if (!queue || queuedRandom != (randomDungeon != 0))
+                return false;
+            std::set_intersection(dungeons.begin(), dungeons.end(), queue->dungeons.begin(), queue->dungeons.end(),
                                   std::inserter(choices, choices.end()));
         }
         else
         {
-            LfgLockMap const locks = sLFGMgr->GetLockedDungeons(guid);
+            LfgLockMap const locks = sLFGMgr->GetLockedDungeons(guid, randomDungeon);
             for (uint32 id : dungeons)
                 if (!locks.count(sLFGMgr->GetLFGDungeon(id)->Entry()))
                     choices.insert(id);
             if (!choices.empty())
-                sLFGMgr->JoinLfg(bot, role, choices, "");
+            {
+                // Joining the expanded list as specific heroics would save a
+                // random filler to every instance it runs until the daily reset.
+                LfgDungeonSet selected = randomDungeon ? LfgDungeonSet{ randomDungeon } : choices;
+                sLFGMgr->JoinLfg(bot, role, selected, "");
+            }
         }
         if (choices.empty() || sLFGMgr->GetState(guid) != LFG_STATE_QUEUED)
             return false;
@@ -185,7 +198,10 @@ void CollectRequests(Player* player, std::vector<DungeonRequest>& dungeons, PvpQ
                     if (!dungeon->IsRaid() && dungeon->GetMaxGroupSize() == 5)
                         choices.insert(id);
             if (!choices.empty())
-                dungeons.push_back({ player->GetTeam(), player->getLevel(), std::move(choices), queue->roles });
+            {
+                uint32 randomDungeon = sLFGMgr->GetSelectedDungeons(guid).count(RandomCataclysmHeroic) ? RandomCataclysmHeroic : 0;
+                dungeons.push_back({ player->GetTeam(), player->getLevel(), std::move(choices), queue->roles, randomDungeon });
+            }
         }
     }
 
