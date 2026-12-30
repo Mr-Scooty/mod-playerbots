@@ -1793,6 +1793,10 @@ void PlayerbotAI::ApplyInstanceStrategies(uint32 mapId, bool tellMaster)
         case 645:
             strategyName = "blackrock caverns";
             break;
+        case 643:
+            if (!bot->FindMap() || !bot->GetMap()->IsHeroic())
+                break;
+            [[fallthrough]];
         case 657: // The Vortex Pinnacle
         case 644: // Halls of Origination
         case 755: // Lost City of the Tol'vir

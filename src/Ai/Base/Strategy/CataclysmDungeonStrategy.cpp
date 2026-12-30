@@ -54,6 +54,8 @@ DungeonHandler GetDungeonHandler(Player* bot)
 
     switch (bot->GetMapId())
     {
+        case 643:
+            return bot->GetMap()->IsHeroic() ? ThroneOfTheTides : nullptr;
         case 644:
             return HallsOfOrigination;
         case 657:

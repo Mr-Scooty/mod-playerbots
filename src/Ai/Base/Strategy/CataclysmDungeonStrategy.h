@@ -87,6 +87,7 @@ Tactic DispelBossAura(PlayerbotAI* ai, Creature* boss, std::initializer_list<uin
     std::vector<Hazard> const& hazards = {});
 Tactic Interrupt(PlayerbotAI* ai, Unit* caster);
 bool UpdateMakersLift(PlayerbotAI* ai);
+Tactic ThroneOfTheTides(PlayerbotAI* ai);
 Tactic GrimBatol(PlayerbotAI* ai);
 Tactic HallsOfOrigination(PlayerbotAI* ai);
 Tactic LostCityOfTheTolvir(PlayerbotAI* ai);
