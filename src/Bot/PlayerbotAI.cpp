@@ -1794,6 +1794,7 @@ void PlayerbotAI::ApplyInstanceStrategies(uint32 mapId, bool tellMaster)
             strategyName = "blackrock caverns";
             break;
         case 33:
+        case 36:
         case 643:
             if (!bot->FindMap() || !bot->GetMap()->IsHeroic())
                 break;

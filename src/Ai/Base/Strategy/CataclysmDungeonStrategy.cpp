@@ -56,6 +56,8 @@ DungeonHandler GetDungeonHandler(Player* bot)
     {
         case 33:
             return bot->GetMap()->IsHeroic() ? ShadowfangKeep : nullptr;
+        case 36:
+            return bot->GetMap()->IsHeroic() ? Deadmines : nullptr;
         case 643:
             return bot->GetMap()->IsHeroic() ? ThroneOfTheTides : nullptr;
         case 644:
@@ -204,7 +206,7 @@ Tactic ChooseTactic(PlayerbotAI* ai)
 {
     Player* bot = ai->GetBot();
     if (!bot->IsAlive() || !bot->IsInWorld() || !bot->GetGroup() || bot->IsBeingTeleported() ||
-        (bot->GetVehicle() && bot->GetMapId() != 755 && bot->GetMapId() != 670))
+        (bot->GetVehicle() && bot->GetMapId() != 755 && bot->GetMapId() != 670 && bot->GetMapId() != 36))
         return {};
 
     DungeonHandler handler = GetDungeonHandler(bot);
