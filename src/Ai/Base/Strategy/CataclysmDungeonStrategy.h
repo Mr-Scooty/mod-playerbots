@@ -88,7 +88,8 @@ Tactic DispelAlly(PlayerbotAI* ai, Player* target);
 Tactic DispelBossAura(PlayerbotAI* ai, Creature* boss, std::initializer_list<uint32> auras,
     std::vector<Hazard> const& hazards = {});
 Tactic Interrupt(PlayerbotAI* ai, Unit* caster);
-bool UpdateMakersLift(PlayerbotAI* ai);
+bool UpdateDungeonLift(PlayerbotAI* ai);
+Tactic FollowDungeonRoute(PlayerbotAI* ai);
 Tactic ThroneOfTheTides(PlayerbotAI* ai);
 Tactic ShadowfangKeep(PlayerbotAI* ai);
 Tactic Deadmines(PlayerbotAI* ai);

@@ -408,8 +408,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     else
         nextTransportCheck = 0;
 
-    if (!nextTransportCheck && bot->GetMapId() == 644 && !bot->GetMap()->IsHeroic() &&
-        sPlayerbotAIConfig.applyInstanceStrategies && CataclysmDungeons::UpdateMakersLift(this))
+    if (!nextTransportCheck && sPlayerbotAIConfig.applyInstanceStrategies && CataclysmDungeons::UpdateDungeonLift(this))
         nextTransportCheck = 1000;
 
     if (!nextTransportCheck)

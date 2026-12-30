@@ -237,7 +237,12 @@ Tactic ChooseTactic(PlayerbotAI* ai)
     if (tactic.response != Response::None)
         return tactic;
     if (!bot->IsInCombat())
+    {
+        if (Tactic route = FollowDungeonRoute(ai); route.response != Response::None)
+            return route;
+
         return PrepareParty(ai);
+    }
 
     if (IsHealer(bot))
         return sPlayerbotAIConfig.autoSaveMana ? MaintainParty(ai) : Tactic{};

@@ -18,7 +18,6 @@
 #include "Playerbots.h"
 #include "Spell.h"
 #include "SpellAuras.h"
-#include "Transport.h"
 #include "WorldSession.h"
 
 namespace CataclysmDungeons
@@ -643,123 +642,6 @@ Tactic VaultAndGuards(PlayerbotAI* ai)
     return avoid;
 }
 
-GameObject* MakersLift(Player* bot, TransportBase* transport)
-{
-    if (!transport)
-        return nullptr;
-
-    GameObject* lift = bot->GetMap()->GetGameObject(transport->GetTransportGUID());
-    return lift && lift->GetEntry() == 207547 ? lift : nullptr;
-}
-
-GameObject* LeadersLift(PlayerbotAI* ai)
-{
-    Player* leader = ai->GetMaster();
-    if (!leader || !leader->IsInWorld() || leader->GetMap() != ai->GetBot()->GetMap())
-        return nullptr;
-
-    return MakersLift(ai->GetBot(), leader->GetTransport());
-}
-
-bool AtLanding(GameObject* lift)
-{
-    float z = lift->GetPositionZ();
-    return std::abs(z - 79.3f) < 0.8f || std::abs(z - 330.1f) < 0.8f || std::abs(z - 418.7f) < 0.8f;
-}
-
-bool OnLanding(Player* bot, GameObject* lift)
-{
-    return lift && AtLanding(lift) && std::abs(bot->GetPositionZ() - lift->GetPositionZ()) <= 2.0f &&
-           bot->GetExactDist2d(lift) <= 36.0f;
-}
-
-GameObject* ExitLanding(PlayerbotAI* ai)
-{
-    Player* bot = ai->GetBot();
-    Player* leader = ai->GetMaster();
-    if (!leader || !leader->IsInWorld() || leader->GetMap() != bot->GetMap() || leader->GetTransport() ||
-        std::abs(bot->GetPositionZ() - leader->GetPositionZ()) > 3.0f)
-        return nullptr;
-
-    GameObject* lift = bot->FindNearestGameObject(207547, 36.0f);
-    if (OnLanding(bot, lift) && leader->GetExactDist2d(lift) > 23.0f &&
-        (bot->GetExactDist2d(lift) < 25.0f || bot->GetExactDist2d(leader) < 8.0f))
-        return lift;
-
-    return nullptr;
-}
-
-Tactic FollowOntoLift(PlayerbotAI* ai)
-{
-    Player* bot = ai->GetBot();
-    if (MakersLift(bot, bot->GetTransport()) || OnLanding(bot, LeadersLift(ai)) || ExitLanding(ai))
-        return Tactic::Hold();
-
-    return {};
-}
-
-bool WalkOnDeck(PlayerbotAI* ai, GameObject* lift, float angle, float radius)
-{
-    Player* bot = ai->GetBot();
-    Position edge{ lift->GetPositionX() + radius * std::cos(angle), lift->GetPositionY() + radius * std::sin(angle),
-                   lift->GetPositionZ() + 0.5f };
-    if (!ai->CanMove() || !bot->IsWithinLOS(edge.GetPositionX(), edge.GetPositionY(), edge.GetPositionZ() + 1.0f))
-        return false;
-
-    bot->GetMotionMaster()->Clear();
-    bot->GetMotionMaster()->MovePoint(0, edge, false);
-    return true;
-}
-
-}
-
-// The regular transport scan handles moving boats. The lift is a static
-// transport with local passenger offsets normally supplied by a client.
-bool UpdateMakersLift(PlayerbotAI* ai)
-{
-    Player* bot = ai->GetBot();
-    if (GameObject* lift = MakersLift(bot, bot->GetTransport()))
-    {
-        if (!AtLanding(lift) || (LeadersLift(ai) == lift && bot->GetExactDist2d(lift) <= 25.0f))
-            return true;
-        bot->GetTransport()->RemovePassenger(bot);
-    }
-
-    if (!bot->IsAlive() || bot->IsInCombat() || bot->GetTransport() || bot->GetVehicle() || bot->IsBeingTeleported())
-        return false;
-
-    GameObject* lift = LeadersLift(ai);
-    if (ai->HasStrategy("stay", BOT_STATE_NON_COMBAT))
-        return false;
-
-    if (!lift)
-    {
-        if (GameObject* landing = ExitLanding(ai))
-            if (bot->GetExactDist2d(landing) < 25.0f)
-                return WalkOnDeck(ai, landing, landing->GetAngle(ai->GetMaster()), 28.0f);
-        return false;
-    }
-
-    if (!OnLanding(bot, lift))
-        return false;
-
-    if (bot->GetExactDist2d(lift) > 21.0f)
-    {
-        // There is no navmesh on the movable deck. Walk the last few yards
-        // directly, only while the deck is level with this landing.
-        return WalkOnDeck(ai, lift, lift->GetAngle(bot), 17.0f);
-    }
-
-    bot->GetMotionMaster()->Clear();
-    bot->StopMoving();
-    TransportBase* transport = lift->ToTransportBase();
-    Position& offset = bot->m_movementInfo.transport.pos;
-    offset.Relocate(bot);
-    float orientation = offset.GetOrientation();
-    transport->CalculatePassengerOffset(offset.m_positionX, offset.m_positionY, offset.m_positionZ, &orientation);
-    offset.SetOrientation(orientation);
-    transport->AddPassenger(bot);
-    return true;
 }
 
 Tactic HallsOfOrigination(PlayerbotAI* ai)
@@ -808,7 +690,7 @@ Tactic HallsOfOrigination(PlayerbotAI* ai)
         if (Creature* boss = instance->GetCreature(Rajh))
             return ConstructOfSun(ai, boss);
 
-    return bot->IsInCombat() ? VaultAndGuards(ai) : FollowOntoLift(ai);
+    return bot->IsInCombat() ? VaultAndGuards(ai) : Tactic{};
 }
 }
 
