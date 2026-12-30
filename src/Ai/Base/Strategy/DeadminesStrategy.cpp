@@ -13,6 +13,7 @@
 #include "PlayerbotAI.h"
 #include "WorldSession.h"
 #include <algorithm>
+#include <cmath>
 
 namespace CataclysmDungeons
 {
@@ -54,7 +55,8 @@ enum DeadminesSpells
     ChestBomb    = 88352,
     Overdrive    = 88481,
     Harvest      = 88497,
-    RottenFood   = 95513
+    RottenFood   = 95513,
+    FieryBlaze   = 93484
 };
 
 Tactic OpenValve(Player* bot)
@@ -207,6 +209,32 @@ Tactic Deadmines(PlayerbotAI* ai)
     {
         if (Tactic rope = GrabRope(bot); rope.response != Response::None)
             return rope;
+
+        if (Creature* boss = instance->GetCreature(Vanessa))
+        {
+            // Some fires stay lit between the two rope swings. Leave
+            // these first, even if the boss has already started her speech.
+            bool const exploding = !boss->HealthAbovePct(1);
+            std::vector<Hazard> hazards;
+            std::vector<Creature*> nearby;
+            bot->GetCreatureListWithEntryInGrid(nearby, 0, exploding ? 30.0f : 16.0f);
+            for (Creature* flame : nearby)
+                if (flame->HasAura(FieryBlaze) && std::abs(flame->GetPositionZ() - bot->GetPositionZ()) < 7.0f)
+                    hazards.push_back({ flame->GetPosition(), 6.0f });
+
+            Tactic dodge = Avoid(bot, hazards, boss, 23.0f, 2.5f);
+            if (dodge.response == Response::Move || (!exploding && dodge.response == Response::Hold))
+                return dodge;
+
+            // Powder Explosion (96283) is instant after Vanessa's last lines.
+            // Clear its ten-yard radius during the speech and stay on deck.
+            if (exploding)
+            {
+                hazards.push_back({ boss->GetPosition(), 13.0f });
+                Tactic retreat = Avoid(bot, hazards, boss, 23.0f, 2.5f);
+                return retreat.response == Response::Move ? retreat : Tactic::Hold();
+            }
+        }
 
         if (!IsTank(bot))
             return FocusAdd(bot, { DefiasBloodWizard, DefiasShadowguard });

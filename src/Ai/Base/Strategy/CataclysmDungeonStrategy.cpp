@@ -763,6 +763,14 @@ Tactic Avoid(Player* bot, std::vector<Hazard> const& hazards, Position const* ce
         return {};
     }
 
+    // Prefer an exit that doesn't cross a second pool. Ignore effects
+    // we're already inside and keep the nearest exit if we're surrounded.
+    std::vector<Hazard> obstacles;
+    for (Hazard const& hazard : hazards)
+        if (bot->GetExactDist2d(hazard.center) >= hazard.radius)
+            obstacles.push_back(hazard);
+
+    Tactic fallback;
     // Find the shortest exit that clears overlapping effects. Reject ledges,
     // other floors and destinations through walls before asking for a path.
     for (float distance = 3.0f; distance <= 24.0f; distance += 2.0f)
@@ -775,19 +783,26 @@ Tactic Avoid(Player* bot, std::vector<Hazard> const& hazards, Position const* ce
             if ((center && center->GetExactDist2d(x, y) > radius) || !safe({ x, y, z }))
                 continue;
 
+            bool const clear = ClearApproach(*bot, { x, y, z }, obstacles);
+            if (!clear && fallback.response != Response::None)
+                continue;
+
             float floor = bot->GetMapHeight(x, y, z + 3.0f, true, 10.0f);
             if (center && heightTolerance > 0.0f && std::abs(floor - center->GetPositionZ()) > heightTolerance)
                 continue;
 
             if (std::isfinite(floor) && std::abs(floor - z) <= 4.0f && bot->IsWithinLOS(x, y, floor + 1.0f))
-                return Tactic::Dodge({ x, y, floor });
+            {
+                if (clear)
+                    return Tactic::Dodge({ x, y, floor });
+
+                fallback = Tactic::Dodge({ x, y, floor });
+            }
         }
 
-    return {};
+    return fallback;
 }
 
-// Find the nearer side of the cone. Keep the bot on the same floor and
-// check both flanks, since one can be blocked by a cave-in or a wall.
 Tactic JumpInPlace(Player* bot)
 {
     if (bot->IsFalling())
@@ -807,6 +822,8 @@ Tactic JumpInPlace(Player* bot)
     return {};
 }
 
+// Find the nearer side of the cone. Keep the bot on the same floor and
+// check both flanks, since one can be blocked by a cave-in or a wall.
 Tactic StepAside(Player* bot, Creature* source, float arc, float range, std::vector<Hazard> const& hazards, float maxRadius)
 {
     float distance = bot->GetExactDist2d(source);
