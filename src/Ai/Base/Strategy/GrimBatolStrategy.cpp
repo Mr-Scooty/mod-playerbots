@@ -303,7 +303,7 @@ Tactic ProtectTank(PlayerbotAI* ai, Creature* boss)
     if (boss->HasAura(Frenzy) || bot->HealthBelowPct(35))
         return TankCooldown(ai, true);
 
-    if (bot->HasAura(BleedingWound) || bot->HealthBelowPct(60))
+    if (EncounterAura(bot, BleedingWound) || bot->HealthBelowPct(60))
         return TankCooldown(ai, false);
 
     return {};
@@ -320,7 +320,7 @@ Tactic HealTank(PlayerbotAI* ai, Creature* boss)
         if (!ally || !ally->IsAlive())
             continue;
 
-        if (ally->HasAura(BleedingWound))
+        if (EncounterAura(ally, BleedingWound))
         {
             tank = ally;
             break;
@@ -332,7 +332,7 @@ Tactic HealTank(PlayerbotAI* ai, Creature* boss)
     if (!tank)
         return {};
 
-    bool bleeding = tank->HasAura(BleedingWound);
+    bool bleeding = EncounterAura(tank, BleedingWound);
     if (tank->HealthAbovePct(90) || (!bleeding && tank->HealthAbovePct(80)))
         return {};
 
@@ -368,7 +368,7 @@ Tactic GeneralUmbriss(PlayerbotAI* ai, Creature* boss)
     // slow can prevent the next dodge. Magic dispels remove both effects.
     for (Group::MemberSlot const& member : bot->GetGroup()->GetMemberSlots())
         if (Player* ally = bot->GetMap()->GetPlayer(member.guid))
-            if (ally->IsAlive() && ally->HasAura(ModgudsMalady))
+            if (ally->IsAlive() && EncounterAura(ally, ModgudsMalady))
                 if (Tactic dispel = DispelAlly(ai, ally); dispel.response != Response::None)
                     return dispel;
 
@@ -472,7 +472,7 @@ Tactic Forgemaster(Player* bot, Creature* boss)
     std::vector<Hazard> hazards;
     AddHazards(bot, hazards, CaveIn, 6.5f);
 
-    if (boss->HasAura(Encumbered) && boss->GetVictim() == bot)
+    if (EncounterAura(boss, Encumbered) && boss->GetVictim() == bot)
     {
         // The mace triples his damage but cuts his speed. Walk him around
         // the cleared part of his patrol instead of backing into more packs.
@@ -587,7 +587,7 @@ Tactic ShelterFromGale(PlayerbotAI* ai, Creature* boss, Creature* eye)
     }
 
     Tactic cover = TakeCover(bot, shelter, 1.0f);
-    if (cover.response != Response::Hold || !boss->HasAura(ShadowGale))
+    if (cover.response != Response::Hold || !EncounterAura(boss, ShadowGale))
         return cover;
 
     if (Tactic haste = PartyHaste(ai); haste.response != Response::None)
@@ -613,7 +613,7 @@ Tactic DukeOfBelow(PlayerbotAI* ai, Creature* boss)
         return ShelterFromGale(ai, boss, eye);
 
     if (Spell* cast = boss->GetCurrentSpell(CURRENT_GENERIC_SPELL))
-        if (cast->GetSpellInfo()->Id == BindingShadows)
+        if (Casting(boss) == BindingShadows)
         {
             Position const* impact = cast->m_targets.GetUnitTarget();
             if (cast->m_targets.HasDst())
@@ -658,7 +658,7 @@ Tactic DukeOfBelow(PlayerbotAI* ai, Creature* boss)
         }
     }
 
-    if (bot->HasAura(FeebleBody))
+    if (EncounterAura(bot, FeebleBody))
         return Tactic::Hold();
 
     if (IsTank(bot))
@@ -698,7 +698,7 @@ Tactic TwilightPacks(PlayerbotAI* ai)
     // Conduit roots its target and damages allies, not the carrier.
     for (Group::MemberSlot const& member : bot->GetGroup()->GetMemberSlots())
         if (Player* ally = bot->GetMap()->GetPlayer(member.guid))
-            if (ally != bot && ally->IsAlive() && ally->HasAura(FlameConduit))
+            if (ally != bot && ally->IsAlive() && EncounterAura(ally, FlameConduit))
                 hazards.push_back({ ally->GetPosition(), 7.5f });
 
     std::vector<Creature*> nearby;
@@ -743,7 +743,7 @@ Tactic TwilightPacks(PlayerbotAI* ai)
 
         if (spell == FocusedGeyser)
             geyser = enemy;
-        if (spell == AzureBlast || enemy->HasAura(MeatGrinder))
+        if (spell == AzureBlast || EncounterAura(enemy, MeatGrinder))
         {
             hazards.push_back({ enemy->GetPosition(), spell == AzureBlast ? 10.0f : 7.0f });
             if (enemy == bot->GetVictim())

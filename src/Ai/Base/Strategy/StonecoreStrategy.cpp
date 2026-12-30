@@ -78,7 +78,7 @@ Tactic HandleOzruk(PlayerbotAI* ai, Creature* boss)
     Player* bot = ai->GetBot();
     // If the tank runs too early Ozruk follows and moves the centre of
     // Shatter. Give the other melee a head start while he is still chasing.
-    Aura* shield = boss->GetAura(SpikeShield);
+    Aura* shield = EncounterAura(boss, SpikeShield);
     if (Casting(boss) == Shatter || (shield && shield->GetDuration() <= (boss->GetVictim() == bot ? 300 : 1200)))
     {
         if (bot->GetExactDist2d(boss) >= 17.0f)
@@ -186,7 +186,7 @@ Tactic RegainSight(Player* healer, Player* ally, std::vector<Hazard> const& haza
 Tactic FightFollowers(PlayerbotAI* ai, Creature* boss, std::vector<Hazard> const& hazards)
 {
     Player* bot = ai->GetBot();
-    bool shield = boss->HasAura(EnergyShield);
+    bool shield = EncounterAura(boss, EnergyShield);
     bool healer = IsHealer(bot);
     Player* tank = nullptr;
     Player* threatened = nullptr;
@@ -315,10 +315,10 @@ Tactic StonecorePacks(PlayerbotAI* ai)
 
         if (Spell* spell = enemy->GetCurrentSpell(CURRENT_GENERIC_SPELL))
         {
-            if (spell->GetSpellInfo()->Id == Quake && spell->GetRemainingCastTime() <= 550 && bot->IsWithinLOSInMap(enemy))
+            if (Casting(enemy) == Quake && spell->GetRemainingCastTime() <= 550 && bot->IsWithinLOSInMap(enemy))
                 return JumpQuake(bot);
 
-            if (spell->GetSpellInfo()->Id == ForceOfEarth)
+            if (Casting(enemy) == ForceOfEarth)
                 if (Tactic stop = Interrupt(ai, enemy); stop.response != Response::None)
                     return stop;
         }

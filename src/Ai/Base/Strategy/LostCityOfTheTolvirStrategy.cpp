@@ -130,8 +130,8 @@ Tactic GeneralHusam(Player* bot)
     std::vector<Creature*> mines;
     bot->GetCreatureListWithEntryInGrid(mines, LandMine, 24.0f);
     for (Creature* mine : mines)
-        if (mine->HasAura(Countdown) || mine->HasAura(ArmedMine))
-            hazards.push_back({ mine->GetPosition(), mine->HasAura(Countdown) ? 9.0f : 4.0f });
+        if (EncounterAura(mine, Countdown) || mine->HasAura(ArmedMine))
+            hazards.push_back({ mine->GetPosition(), EncounterAura(mine, Countdown) ? 9.0f : 4.0f });
 
     std::vector<Creature*> waves;
     bot->GetCreatureListWithEntryInGrid(waves, Shockwave, 23.0f);
@@ -249,8 +249,8 @@ Tactic HighProphet(PlayerbotAI* ai, InstanceScript* instance, Creature* boss)
         if (bot->HasSpell(528) || bot->HasSpell(4987))
             for (Group::MemberSlot const& member : bot->GetGroup()->GetMemberSlots())
                 if (Player* ally = bot->GetMap()->GetPlayer(member.guid))
-                    if (ally->IsAlive() && (ally->HasAura(PlagueOfAges) || ally->HasAura(PlagueFirstLeap) ||
-                        ally->HasAura(PlagueSecondLeap)))
+                    if (ally->IsAlive() && (EncounterAura(ally, PlagueOfAges) || EncounterAura(ally, PlagueFirstLeap) ||
+                        EncounterAura(ally, PlagueSecondLeap)))
                         if (Tactic cure = CastAvailable(ai, ally, { 528, 4987 }); cure.response != Response::None)
                             return cure;
 

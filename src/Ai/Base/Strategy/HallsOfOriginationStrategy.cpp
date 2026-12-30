@@ -38,6 +38,7 @@ enum HallsEncounters
 
 enum HallsSpells
 {
+    OpenBeacon          = 68398,
     ShieldOfLight       = 74938,
     ReverberatingHymn   = 75322,
     DivineReckoning     = 75592,
@@ -85,7 +86,7 @@ Tactic HandleReckoning(PlayerbotAI* ai, std::vector<Hazard>& hazards)
         if (!marked || !marked->IsAlive())
             continue;
 
-        Aura* reckoning = marked->GetAura(DivineReckoning);
+        Aura* reckoning = EncounterAura(marked, DivineReckoning);
         if (!reckoning)
             continue;
 
@@ -192,8 +193,14 @@ Tactic DisableBeacon(Player* bot, Creature* boss)
     if (!slot || slot > 2)
         return {};
 
-    GameObject* east = boss->FindNearestGameObject(203133, 60.0f);
-    GameObject* west = boss->FindNearestGameObject(203136, 60.0f);
+    // On heroic the switches use a ten-second opening cast. A viper
+    // can interrupt it, in which case the runner needs to try again.
+    if (Casting(bot) == OpenBeacon)
+        return Tactic::Hold();
+
+    bool heroic = bot->GetMap()->IsHeroic();
+    GameObject* east = boss->FindNearestGameObject(heroic ? 207218 : 203133, 60.0f);
+    GameObject* west = boss->FindNearestGameObject(heroic ? 207219 : 203136, 60.0f);
     GameObject* beacon = slot == 1 ? east : west;
     if (runners == 1 && !ActiveBeacon(beacon))
         beacon = west;
@@ -201,7 +208,7 @@ Tactic DisableBeacon(Player* bot, Creature* boss)
         return {};
 
     if (beacon->IsWithinDistInMap(bot))
-        return Tactic::UseObject(beacon);
+        return Tactic::UseObject(beacon, heroic ? OpenBeacon : 0);
 
     if (bot->GetPositionZ() > 72.0f)
     {
@@ -345,7 +352,7 @@ public:
 
     void OnSpellCast(Spell* spell, WorldObject* caster, SpellInfo const* info, bool /*skipCheck*/) override
     {
-        if (info->Id != EarthSpikeWarning || caster->GetMapId() != 644 || caster->GetMap()->IsHeroic() ||
+        if (info->Id != EarthSpikeWarning || caster->GetMapId() != 644 ||
             caster->GetEntry() != 39428 || !spell->m_targets.HasDst())
             return;
 
@@ -571,7 +578,7 @@ Tactic VaultAndGuards(PlayerbotAI* ai)
     if (!bot->IsInCombat())
         return {};
 
-    if (!bot->HasAura(77336))
+    if (!EncounterAura(bot, 77336))
         if (Creature* bubble = FindObjective(bot, 41257, 55.0f))
             return Tactic::Focus(bubble);
 
@@ -604,7 +611,7 @@ Tactic VaultAndGuards(PlayerbotAI* ai)
 
     for (Group::MemberSlot const& member : bot->GetGroup()->GetMemberSlots())
         if (Player* ally = bot->GetMap()->GetPlayer(member.guid))
-            if (ally->IsAlive() && ally->HasAura(CurseOfRunecaster))
+            if (ally->IsAlive() && EncounterAura(ally, CurseOfRunecaster))
                 if (Tactic cure = CastAvailable(ai, ally, { 475, 2782, 51886 }); cure.response != Response::None)
                     return cure;
 

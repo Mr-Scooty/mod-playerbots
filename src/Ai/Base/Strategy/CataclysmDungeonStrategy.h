@@ -50,7 +50,7 @@ struct Tactic
     static Tactic Dodge(Position const& dest) { return { Response::Move, dest, {}, 0, true }; }
     static Tactic Hold() { return { Response::Hold, {}, {} }; }
     static Tactic Jump(Position const& dest) { return { Response::Jump, dest, {} }; }
-    static Tactic UseObject(GameObject* object);
+    static Tactic UseObject(GameObject* object, uint32 spellId = 0);
     static Tactic TurnAway(Unit* caster);
     static Tactic Focus(Unit* target);
     static Tactic SpellClick(Creature* npc);
@@ -66,6 +66,7 @@ bool IsTank(Player* bot);
 bool IsHealer(Player* bot);
 bool ShouldInterruptCast(PlayerbotAI* ai);
 uint32 Casting(Unit* unit);
+Aura* EncounterAura(Unit* unit, uint32 spellId);
 Creature* FindEnemy(Player* bot, uint32 entry, float range);
 void AddHazards(Player* bot, std::vector<Hazard>& hazards, uint32 entry, float radius);
 bool ClearApproach(Position const& from, Position const& to, std::vector<Hazard> const& hazards);

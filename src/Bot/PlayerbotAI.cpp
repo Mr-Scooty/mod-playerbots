@@ -1791,15 +1791,14 @@ void PlayerbotAI::ApplyInstanceStrategies(uint32 mapId, bool tellMaster)
             strategyName = "wotlk-hor";  // Halls of Reflection
             break;
         case 645:
-            if (bot->FindMap() && !bot->GetMap()->IsHeroic())
-                strategyName = "blackrock caverns";
+            strategyName = "blackrock caverns";
             break;
         case 657: // The Vortex Pinnacle
         case 644: // Halls of Origination
         case 755: // Lost City of the Tol'vir
         case 670: // Grim Batol
         case 725: // The Stonecore
-            if (bot->FindMap() && !bot->GetMap()->IsHeroic())
+            if (bot->FindMap())
             {
                 strategyName = "cataclysm dungeons";
                 // Returning queue bots skip factory initialization. Restore

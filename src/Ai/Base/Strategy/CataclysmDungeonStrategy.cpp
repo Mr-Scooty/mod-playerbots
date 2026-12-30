@@ -49,7 +49,7 @@ using DungeonHandler = Tactic (*)(PlayerbotAI*);
 DungeonHandler GetDungeonHandler(Player* bot)
 {
     // A manually selected strategy can outlive the instance.
-    if (!bot->FindMap() || bot->GetMap()->IsHeroic())
+    if (!bot->FindMap())
         return nullptr;
 
     switch (bot->GetMapId())
@@ -417,9 +417,19 @@ uint32 Casting(Unit* unit)
 {
     for (CurrentSpellTypes slot : { CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL })
         if (Spell* spell = unit->GetCurrentSpell(slot))
-            return spell->GetSpellInfo()->Id;
+            return sSpellMgr->GetSpellIdForDifficulty(spell->GetSpellInfo()->Id, DUNGEON_DIFFICULTY_NORMAL);
 
     return 0;
+}
+
+Aura* EncounterAura(Unit* unit, uint32 spellId)
+{
+    // Scripted auras can be applied directly with the base spell ID.
+    if (Aura* aura = unit->GetAura(spellId))
+        return aura;
+
+    uint32 difficultyId = sSpellMgr->GetSpellIdForDifficulty(spellId, unit);
+    return difficultyId != spellId ? unit->GetAura(difficultyId) : nullptr;
 }
 
 Creature* FindEnemy(Player* bot, uint32 entry, float range)
@@ -443,9 +453,9 @@ Tactic Tactic::Focus(Unit* target)
     return { Response::Focus, {}, target->GetGUID() };
 }
 
-Tactic Tactic::UseObject(GameObject* object)
+Tactic Tactic::UseObject(GameObject* object, uint32 spellId)
 {
-    return { Response::UseObject, {}, object->GetGUID() };
+    return { Response::UseObject, {}, object->GetGUID(), spellId, spellId != 0 };
 }
 
 Tactic Tactic::TurnAway(Unit* caster)
@@ -621,7 +631,7 @@ Tactic DispelBossAura(PlayerbotAI* ai, Creature* boss, std::initializer_list<uin
     Player* bot = ai->GetBot();
     for (uint32 id : auras)
     {
-        Aura const* aura = boss->GetAura(id);
+        Aura const* aura = EncounterAura(boss, id);
         if (!aura || !bot->IsValidAttackTarget(boss))
             continue;
 
@@ -852,6 +862,13 @@ bool EncounterAction::Execute(Event /*event*/)
             if (GameObject* object = bot->GetGameObjectIfCanInteractWith(tactic.target))
                 if (!object->HasFlag(GAMEOBJECT_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE | GO_FLAG_LOCKED))
                 {
+                    if (tactic.spellId)
+                    {
+                        bot->GetMotionMaster()->Clear();
+                        bot->StopMoving();
+                        AI_VALUE(LastMovement&, "last movement").clear();
+                        return bot->CastSpell(object, tactic.spellId) == SPELL_CAST_OK;
+                    }
                     object->Use(bot);
                     return true;
                 }

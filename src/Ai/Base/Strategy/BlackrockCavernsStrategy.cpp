@@ -11,6 +11,7 @@
 #include "MotionMaster.h"
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
+#include "SpellMgr.h"
 
 namespace
 {
@@ -25,7 +26,7 @@ Unit* GetTankedKarsh(PlayerbotAI* ai)
 {
     Player* bot = ai->GetBot();
     Group* group = bot->GetGroup();
-    if (!group || !bot->FindMap() || bot->GetMapId() != BlackrockCaverns || bot->GetMap()->IsHeroic() ||
+    if (!group || !bot->FindMap() || bot->GetMapId() != BlackrockCaverns ||
         ai->HasStrategy("stay", BOT_STATE_COMBAT))
         return nullptr;
 
@@ -61,7 +62,8 @@ bool NeedsMove(Player* tank, Unit* boss)
         return true;
 
     // If the pull was interrupted, finish taking him out of the fire.
-    return boss->HasAura(SuperheatedArmor) && boss->IsInDist2d(&MoltenStream, StreamRadius) &&
+    return boss->HasAura(sSpellMgr->GetSpellIdForDifficulty(SuperheatedArmor, boss)) &&
+           boss->IsInDist2d(&MoltenStream, StreamRadius) &&
            tank->IsInDist2d(&MoltenStream, StreamRadius + tank->GetCombatReach() + boss->GetCombatReach() + 1.0f);
 }
 
