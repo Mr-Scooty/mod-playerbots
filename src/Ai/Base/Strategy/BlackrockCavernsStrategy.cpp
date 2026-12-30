@@ -5,13 +5,19 @@
 
 #include "BlackrockCavernsStrategy.h"
 
+#include "CataclysmDungeonStrategy.h"
+#include "Creature.h"
 #include "Group.h"
+#include "InstanceScript.h"
 #include "LFG.h"
 #include "Map.h"
 #include "MotionMaster.h"
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
+#include "SpellAuras.h"
 #include "SpellMgr.h"
+#include "WorldSession.h"
+#include <algorithm>
 
 namespace
 {
@@ -118,4 +124,145 @@ bool PositionKarshAction::Execute(Event /*event*/)
     float y = MoltenStream.GetPositionY() + std::sin(angle) * radius;
     return MoveTo(BlackrockCaverns, x, y, MoltenStream.GetPositionZ(), false, false, false, true,
                   MovementPriority::MOVEMENT_FORCED);
+}
+
+namespace CataclysmDungeons
+{
+namespace
+{
+enum BlackrockEncounters
+{
+    Romogg = 0,
+    Corla  = 1
+};
+
+enum BlackrockCreatures
+{
+    EvolvedZealot = 39987,
+    Quake         = 40401,
+    ChainsOfWoe   = 40447,
+    Zealot        = 50284
+};
+
+enum BlackrockSpells
+{
+    Skullcracker = 75543,
+    NetherBeam   = 75706,
+    DarkCommand  = 75823,
+    ShadowStrike = 82362,
+    Evolution    = 87378
+};
+
+Tactic BlockBeam(Player* bot, Creature* boss)
+{
+    // Keep assignments stable across movement and brief fears. Ranged
+    // players and healers can still do their job while blocking a beam.
+    std::vector<Player*> blockers;
+    for (Group::MemberSlot const& member : bot->GetGroup()->GetMemberSlots())
+        if (Player* ally = bot->GetMap()->GetPlayer(member.guid))
+            if (ally->IsAlive() && ally->GetSession()->IsBot() && !IsTank(ally) &&
+                ally->IsWithinDistInMap(boss, 70.0f))
+                blockers.push_back(ally);
+
+    std::stable_partition(blockers.begin(), blockers.end(), [](Player* ally)
+    {
+        return IsHealer(ally) || PlayerbotAI::IsRanged(ally, true);
+    });
+    auto index = std::find(blockers.begin(), blockers.end(), bot);
+    if (index == blockers.end())
+        return {};
+
+    std::vector<Creature*> zealots;
+    boss->GetCreatureListWithEntryInGrid(zealots, Zealot, 50.0f);
+    std::size_t slot = index - blockers.begin();
+    if (slot >= zealots.size())
+        return {};
+
+    std::sort(zealots.begin(), zealots.end(), [](Creature* a, Creature* b)
+    {
+        return a->GetPositionX() < b->GetPositionX();
+    });
+    Creature* zealot = zealots[slot];
+    if (!zealot->HasAura(NetherBeam))
+        return {};
+
+    // The spell searches a narrow cone directly behind the kneeling
+    // zealot. Step out early enough to let our 15-second debuff expire.
+    float angle = zealot->GetOrientation();
+    Position intercept{ zealot->GetPositionX() - 5.0f * std::cos(angle),
+        zealot->GetPositionY() - 5.0f * std::sin(angle), zealot->GetPositionZ() };
+    Aura const* stacks = bot->GetAura(Evolution);
+    if (stacks && stacks->GetStackAmount() >= 82)
+    {
+        if (bot->GetExactDist2d(intercept) > 2.0f)
+            return IsHealer(bot) || PlayerbotAI::IsRanged(bot, true) ? Tactic::Hold() : Tactic{};
+
+        Position clear{ intercept.GetPositionX() + 3.0f * std::sin(angle),
+            intercept.GetPositionY() - 3.0f * std::cos(angle), intercept.GetPositionZ() };
+        return TakeCover(bot, clear, 0.5f);
+    }
+
+    return TakeCover(bot, intercept, 0.3f);
+}
+}
+
+Tactic HeroicBlackrockCaverns(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    InstanceScript* instance = bot->GetInstanceScript();
+    if (!instance)
+        return {};
+
+    if (instance->GetBossState(Romogg) == IN_PROGRESS)
+    {
+        Creature* boss = instance->GetCreature(Romogg);
+        if (!boss)
+            return {};
+
+        if (Creature* chain = bot->FindNearestCreature(ChainsOfWoe, 40.0f))
+            if (bot->IsValidAttackTarget(chain))
+                return Tactic::Focus(chain);
+
+        if (Casting(boss) == Skullcracker)
+        {
+            if (bot->GetExactDist2d(boss) >= 16.0f)
+                return Tactic::Hold();
+
+            return Avoid(bot, { { boss->GetPosition(), 16.0f } });
+        }
+
+        std::vector<Hazard> hazards;
+        AddHazards(bot, hazards, Quake, 4.0f);
+        return Avoid(bot, hazards);
+    }
+
+    if (instance->GetBossState(Corla) == IN_PROGRESS)
+        if (Creature* boss = instance->GetCreature(Corla))
+        {
+            if (Casting(boss) == DarkCommand)
+                if (Tactic kick = Interrupt(ai, boss); kick.response != Response::None)
+                    return kick;
+
+            Creature* evolved = FindEnemy(bot, EvolvedZealot, 45.0f);
+            if (evolved && Casting(evolved) == ShadowStrike)
+                if (Tactic kick = Interrupt(ai, evolved); kick.response != Response::None)
+                    return kick;
+
+            if (IsHealer(bot))
+                for (Group::MemberSlot const& member : bot->GetGroup()->GetMemberSlots())
+                    if (Player* ally = bot->GetMap()->GetPlayer(member.guid))
+                        if (ally->IsAlive() && EncounterAura(ally, DarkCommand))
+                            if (Tactic dispel = DispelAlly(ai, ally); dispel.response != Response::None)
+                                return dispel;
+
+            if (!IsTank(bot))
+                if (Tactic block = BlockBeam(bot, boss); block.response != Response::None)
+                    return block;
+
+            if (evolved && !IsHealer(bot))
+                return Tactic::Focus(evolved);
+        }
+
+    return {};
+}
 }

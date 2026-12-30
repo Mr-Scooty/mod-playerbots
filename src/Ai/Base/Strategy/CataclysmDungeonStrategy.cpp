@@ -62,6 +62,8 @@ DungeonHandler GetDungeonHandler(Player* bot)
             return bot->GetMap()->IsHeroic() ? ThroneOfTheTides : nullptr;
         case 644:
             return HallsOfOrigination;
+        case 645:
+            return bot->GetMap()->IsHeroic() ? HeroicBlackrockCaverns : nullptr;
         case 657:
             return VortexPinnacle;
         case 670:

@@ -1791,8 +1791,15 @@ void PlayerbotAI::ApplyInstanceStrategies(uint32 mapId, bool tellMaster)
             strategyName = "wotlk-hor";  // Halls of Reflection
             break;
         case 645:
-            strategyName = "blackrock caverns";
-            break;
+            // Keep the tank's Karsh movement strategy on both difficulties.
+            if (!bot->FindMap() || !bot->GetMap()->IsHeroic())
+            {
+                strategyName = "blackrock caverns";
+                break;
+            }
+            engines[BOT_STATE_COMBAT]->addStrategy("blackrock caverns");
+            engines[BOT_STATE_NON_COMBAT]->addStrategy("blackrock caverns");
+            [[fallthrough]];
         case 33:
         case 36:
         case 643:

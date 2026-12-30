@@ -92,6 +92,7 @@ bool UpdateMakersLift(PlayerbotAI* ai);
 Tactic ThroneOfTheTides(PlayerbotAI* ai);
 Tactic ShadowfangKeep(PlayerbotAI* ai);
 Tactic Deadmines(PlayerbotAI* ai);
+Tactic HeroicBlackrockCaverns(PlayerbotAI* ai);
 Tactic GrimBatol(PlayerbotAI* ai);
 Tactic HallsOfOrigination(PlayerbotAI* ai);
 Tactic LostCityOfTheTolvir(PlayerbotAI* ai);
