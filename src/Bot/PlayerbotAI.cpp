@@ -843,7 +843,14 @@ void PlayerbotAI::HandleTeleportAck()
 
         // Rebuild instance-specific strategies once the destination map is attached.
         if (bot->GetSession()->IsQueueOnlyBot())
+        {
+            // An isolated queue bot can still have its idle outdoor activity
+            // cached at the entrance. Don't add a passive wait to the worldport.
+            if (bot->GetMap()->IsNonRaidDungeon())
+                AllowActivity(ALL_ACTIVITY, true);
+
             ResetStrategies(false);
+        }
         else if (sPlayerbotAIConfig.applyInstanceStrategies)
             ApplyInstanceStrategies(bot->GetMapId(), true);
 
