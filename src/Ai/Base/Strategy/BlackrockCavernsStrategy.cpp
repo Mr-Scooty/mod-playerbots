@@ -12,12 +12,16 @@
 #include "LFG.h"
 #include "Map.h"
 #include "MotionMaster.h"
+#include "PathGenerator.h"
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
+#include "Spell.h"
 #include "SpellAuras.h"
 #include "SpellMgr.h"
 #include "WorldSession.h"
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace
 {
@@ -141,18 +145,127 @@ enum BlackrockCreatures
     EvolvedZealot = 39987,
     Quake         = 40401,
     ChainsOfWoe   = 40447,
-    Zealot        = 50284
+    Zealot        = 50284,
+    AngeredEarth  = 50376
 };
 
 enum BlackrockSpells
 {
-    BurrowVisual = 75379,
-    Skullcracker = 75543,
-    NetherBeam   = 75706,
-    DarkCommand  = 75823,
-    ShadowStrike = 82362,
-    Evolution    = 87378
+    BurrowVisual   = 75379,
+    Skullcracker   = 75543,
+    WoundingStrike = 75571,
+    NetherBeam     = 75706,
+    DarkCommand    = 75823,
+    ShadowStrike   = 82362,
+    Evolution      = 87378
 };
+
+// From the edge of the pit, the closest point outside Skullcracker can
+// require a long detour. Try straight out first, then paths to either side.
+Tactic EscapeSkullcracker(Player* bot, Creature* boss)
+{
+    float const outward = boss->GetAngle(bot);
+    float const radius = 17.0f;
+    float shortest = std::numeric_limits<float>::max();
+    Tactic result;
+    for (int i = 0; i < 24; ++i)
+    {
+        int offset = i % 2 ? (i + 1) / 2 : -i / 2;
+        float angle = outward + offset * float(M_PI) / 12.0f;
+        float x = boss->GetPositionX() + radius * std::cos(angle);
+        float y = boss->GetPositionY() + radius * std::sin(angle);
+        if (bot->GetExactDist2d(x, y) >= shortest)
+            break;
+
+        float z = bot->GetMapHeight(x, y, boss->GetPositionZ() + 4.0f, true, 10.0f);
+        if (!std::isfinite(z) || std::abs(z - boss->GetPositionZ()) > 4.0f)
+            continue;
+
+        PathGenerator path(bot);
+        if (!path.CalculatePath(x, y, z) || path.GetPathType() != PATHFIND_NORMAL)
+            continue;
+        auto const& points = path.GetPath();
+        if (points.size() < 2 || boss->GetExactDist2d(points.back().x, points.back().y) < 16.0f)
+            continue;
+
+        float length = 0.0f;
+        for (size_t j = 1; j < points.size(); ++j)
+            length += (points[j] - points[j - 1]).length();
+        if (length < shortest)
+        {
+            shortest = length;
+            result = Tactic::Dodge({ x, y, z });
+            if (length <= radius - bot->GetExactDist2d(boss) + 1.0f)
+                break;
+        }
+    }
+
+    if (result.response == Response::Move)
+        return result;
+    return Avoid(bot, { { boss->GetPosition(), 16.0f } });
+}
+
+Tactic HandleAngeredEarth(PlayerbotAI* ai, Creature* boss, std::vector<Hazard> const& hazards)
+{
+    Player* bot = ai->GetBot();
+    if (!bot->IsInCombatWith(boss) || !boss->GetVictim() || !bot->IsValidAttackTarget(boss))
+        return {};
+
+    if (!IsTank(bot))
+    {
+        // Bring loose elementals to the tank. Finish the current cast
+        // unless the group has to escape Quake or Skullcracker.
+        if (Player* tank = boss->GetVictim()->ToPlayer())
+            if (IsTank(tank) && bot->GetExactDist(tank) > 6.0f && ClearApproach(*bot, *tank, hazards))
+                for (Unit* attacker : bot->getAttackers())
+                    if (attacker->GetEntry() == AngeredEarth)
+                        return PositionAt(bot, *tank);
+
+        if (IsHealer(bot))
+            return {};
+
+        if (Tactic haste = PartyHaste(ai); haste.response != Response::None)
+            return haste;
+        if (Tactic burst = BurstDamage(ai, boss); burst.response != Response::None)
+            return burst;
+
+        // Keep combo points on Rom'ogg while cleaving the pack.
+        if (bot->getClass() == CLASS_ROGUE)
+            return Tactic::Focus(boss);
+
+        return {};
+    }
+
+    if (boss->GetVictim() != bot)
+        if (Tactic taunt = CastAvailable(ai, boss, { 355, 6795, 62124, 56222 }); taunt.response != Response::None)
+            return taunt;
+
+    if (EncounterAura(bot, WoundingStrike) || bot->HealthBelowPct(50))
+        if (Tactic defend = TankCooldown(ai, bot->HealthBelowPct(50)); defend.response != Response::None)
+            return defend;
+
+    // Pick up nearby adds with area attacks. Chasing them individually
+    // can drag the boss through the party and cost the tank aggro.
+    std::vector<Creature*> adds;
+    bot->GetCreatureListWithEntryInGrid(adds, AngeredEarth, 8.0f);
+    Player* ally = nullptr;
+    uint32 nearby = 0;
+    for (Creature* add : adds)
+        if (add->IsAlive() && add->GetVictim() && bot->GetExactDist(add) < 8.0f)
+        {
+            ++nearby;
+            if (add->GetVictim() != bot && !ally)
+                ally = add->GetVictim()->ToPlayer();
+        }
+
+    if (Tactic gather = HandleSwarm(ai, nearby, ally); gather.response != Response::None)
+        return gather;
+    if (nearby >= 3)
+        if (Tactic stun = CastAvailable(ai, bot, { 46968 }); stun.response != Response::None)
+            return stun;
+
+    return Tactic::Focus(boss);
+}
 
 Tactic BlockBeam(Player* bot, Creature* boss)
 {
@@ -222,14 +335,27 @@ Tactic HeroicBlackrockCaverns(PlayerbotAI* ai)
 
         if (Creature* chain = bot->FindNearestCreature(ChainsOfWoe, 40.0f))
             if (bot->IsValidAttackTarget(chain))
+            {
+                // The chain is a single target, even in a room full of adds.
+                if (bot->getClass() == CLASS_MAGE)
+                    if (Tactic blast = CastAvailable(ai, chain, { 30451, 2136 }); blast.response != Response::None)
+                        return blast;
                 return Tactic::Focus(chain);
+            }
 
         if (Casting(boss) == Skullcracker)
         {
             if (bot->GetExactDist2d(boss) >= 16.0f)
                 return Tactic::Hold();
 
-            return Avoid(bot, { { boss->GetPosition(), 16.0f } });
+            // Root the elementals inside the blast, leaving enough time to escape.
+            Spell* cast = boss->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+            if (bot->HasSpell(122) && cast && cast->GetRemainingCastTime() > 4500 &&
+                FindEnemy(bot, AngeredEarth, 10.0f))
+                if (Tactic nova = CastAvailable(ai, bot, { 122 }); nova.response != Response::None)
+                    return nova;
+
+            return EscapeSkullcracker(bot, boss);
         }
 
         // The Quake summon outlives the ground rupture. Once Burrow
@@ -240,7 +366,10 @@ Tactic HeroicBlackrockCaverns(PlayerbotAI* ai)
         for (Creature* crack : cracks)
             if (EncounterAura(crack, BurrowVisual))
                 hazards.push_back({ crack->GetPosition(), 4.0f });
-        return Avoid(bot, hazards);
+        if (Tactic escape = Avoid(bot, hazards); escape.response != Response::None)
+            return escape;
+
+        return HandleAngeredEarth(ai, boss, hazards);
     }
 
     if (instance->GetBossState(Corla) == IN_PROGRESS)
