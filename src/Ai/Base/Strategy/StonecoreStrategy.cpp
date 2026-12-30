@@ -54,6 +54,7 @@ enum StonecoreSpells
     Bulwark          = 78939,
     SpikeShield      = 78835,
     Shatter          = 78807,
+    Paralyze         = 92426,
     Enrage           = 80467,
     EnergyShield     = 79050,
     SeismicShard     = 80511,
@@ -138,9 +139,32 @@ Tactic RetreatFromOzruk(Player* bot, Creature* boss, float distance)
     return Avoid(bot, hazards);
 }
 
+Tactic BreakParalyze(PlayerbotAI* ai, Creature* boss)
+{
+    Player* bot = ai->GetBot();
+    if (bot->HasAura(Paralyze))
+        return {};
+
+    // Free the closest stunned ally first. Melee without a bleed have
+    // only a few seconds to run out of Shatter.
+    Player* nearest = nullptr;
+    for (Group::MemberSlot const& member : bot->GetGroup()->GetMemberSlots())
+        if (Player* ally = bot->GetMap()->GetPlayer(member.guid))
+            if (ally->IsAlive() && ally->HasAura(Paralyze) && bot->IsWithinDistInMap(ally, 40.0f) &&
+                bot->IsWithinLOSInMap(ally) && (!nearest || boss->GetExactDist2d(ally) < boss->GetExactDist2d(nearest)))
+                nearest = ally;
+
+    return nearest ? DispelAlly(ai, nearest) : Tactic{};
+}
+
 Tactic HandleOzruk(PlayerbotAI* ai, Creature* boss)
 {
     Player* bot = ai->GetBot();
+    bool heroic = bot->GetMap()->IsHeroic();
+    if (heroic && bot->GetExactDist2d(boss) >= 17.0f)
+        if (Tactic dispel = BreakParalyze(ai, boss); dispel.response != Response::None)
+            return dispel;
+
     // If the tank runs too early Ozruk follows and moves the centre of
     // Shatter. Give the other melee a head start while he is still chasing.
     Aura* shield = EncounterAura(boss, SpikeShield);
@@ -164,7 +188,19 @@ Tactic HandleOzruk(PlayerbotAI* ai, Creature* boss)
         bot->GetExactDist2d(OzrukRoom) > 4.0f)
         return PositionAt(bot, OzrukRoom);
 
-    return DispelBossAura(ai, boss, { Bulwark, Enrage });
+    if (!heroic)
+        return DispelBossAura(ai, boss, { Bulwark, Enrage });
+
+    // Leave Bulwark up for casters. Reflect one periodic spell late
+    // enough that its ticks will overlap Paralyze.
+    if (Aura* bulwark = EncounterAura(boss, Bulwark))
+    {
+        if (bulwark->GetDuration() <= 5000 && !bot->HasAuraType(SPELL_AURA_PERIODIC_DAMAGE))
+            return CastAvailable(ai, boss, { 589, 172, 8050, 8921 });
+        return {};
+    }
+
+    return DispelBossAura(ai, boss, { Enrage });
 }
 
 Tactic DodgeCorborus(Player* bot, Creature* boss)
