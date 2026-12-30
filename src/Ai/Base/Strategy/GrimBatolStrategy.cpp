@@ -439,6 +439,34 @@ Tactic GeneralUmbriss(PlayerbotAI* ai, Creature* boss)
     return bot->IsValidAttackTarget(boss) ? EngageAdd(bot, boss) : Tactic{};
 }
 
+Tactic FlankShield(Player* bot, Creature* boss, std::vector<Hazard> const& hazards)
+{
+    float reach = PlayerbotAI::IsRanged(bot) ? 15.0f : 8.0f;
+    Tactic flank = StepAside(bot, boss, float(M_PI), 35.0f, hazards, reach);
+    if (hazards.empty() || (flank.response == Response::Move && ClearApproach(*bot, flank.point, hazards)))
+        return flank;
+
+    // When Cave In covers the shield's rear, move around it in short
+    // arcs. A direct move to the far side would cross the falling rocks.
+    if (!boss->HasInArc(float(M_PI), bot) || bot->GetExactDist2d(boss) > 36.0f)
+        return {};
+
+    float side = std::sin(boss->GetRelativeAngle(bot)) >= 0 ? 1.0f : -1.0f;
+    for (float sign : { side, -side })
+    {
+        float angle = boss->GetAngle(bot) + sign * float(M_PI) / 3.0f;
+        for (float radius : { 10.0f, 14.0f })
+        {
+            Position pos = { boss->GetPositionX() + radius * std::cos(angle),
+                             boss->GetPositionY() + radius * std::sin(angle), boss->GetPositionZ() };
+            if (ClearApproach(*bot, pos, hazards))
+                if (Tactic move = TakeCover(bot, pos); move.response == Response::Move)
+                    return move;
+        }
+    }
+    return {};
+}
+
 Tactic Forgemaster(Player* bot, Creature* boss)
 {
     std::vector<Hazard> hazards;
@@ -476,11 +504,8 @@ Tactic Forgemaster(Player* bot, Creature* boss)
     }
 
     if (boss->HasAura(PersonalPhalanx) && !IsHealer(bot))
-    {
-        float reach = PlayerbotAI::IsRanged(bot) ? 15.0f : 8.0f;
-        if (Tactic flank = StepAside(bot, boss, float(M_PI), 35.0f, hazards, reach); flank.response == Response::Move)
+        if (Tactic flank = FlankShield(bot, boss, hazards); flank.response == Response::Move)
             return flank;
-    }
 
     return Avoid(bot, hazards);
 }
