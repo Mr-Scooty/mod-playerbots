@@ -146,6 +146,7 @@ enum BlackrockCreatures
 
 enum BlackrockSpells
 {
+    BurrowVisual = 75379,
     Skullcracker = 75543,
     NetherBeam   = 75706,
     DarkCommand  = 75823,
@@ -231,8 +232,14 @@ Tactic HeroicBlackrockCaverns(PlayerbotAI* ai)
             return Avoid(bot, { { boss->GetPosition(), 16.0f } });
         }
 
+        // The Quake summon outlives the ground rupture. Once Burrow
+        // Visual has triggered, melee can safely return to this spot.
         std::vector<Hazard> hazards;
-        AddHazards(bot, hazards, Quake, 4.0f);
+        std::vector<Creature*> cracks;
+        bot->GetCreatureListWithEntryInGrid(cracks, Quake, 20.0f);
+        for (Creature* crack : cracks)
+            if (EncounterAura(crack, BurrowVisual))
+                hazards.push_back({ crack->GetPosition(), 4.0f });
         return Avoid(bot, hazards);
     }
 
