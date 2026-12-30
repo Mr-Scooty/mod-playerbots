@@ -149,6 +149,40 @@ Tactic JumpQuake(Player* bot)
     return {};
 }
 
+Tactic RegainSight(Player* healer, Player* tank, std::vector<Hazard> const& hazards)
+{
+    // A well can separate the healer from the tank on the other side of
+    // the steps. Move into healing range without crossing the well.
+    float angle = healer->GetAngle(tank);
+    float closest = healer->GetExactDist2d(tank);
+    Tactic approach;
+    for (float distance : { 7.0f, 12.0f, 16.0f })
+        for (float offset : { 0.0f, 0.45f, -0.45f, 0.9f, -0.9f, 1.35f, -1.35f })
+        {
+            float x = healer->GetPositionX() + distance * std::cos(angle + offset);
+            float y = healer->GetPositionY() + distance * std::sin(angle + offset);
+            Position dest = { x, y, healer->GetPositionZ() };
+            if (!ClearApproach(*healer, dest, hazards))
+                continue;
+
+            Tactic move = TakeCover(healer, dest);
+            if (move.response != Response::Move)
+                continue;
+
+            float range = tank->GetExactDist2d(x, y);
+            if (range < 34.0f && tank->IsWithinLOS(x, y, move.point.GetPositionZ() + 1.0f))
+                return move;
+
+            if (range < closest)
+            {
+                closest = range;
+                approach = move;
+            }
+        }
+
+    return approach;
+}
+
 Tactic FightFollowers(PlayerbotAI* ai, Creature* boss, std::vector<Hazard> const& hazards)
 {
     Player* bot = ai->GetBot();
@@ -165,11 +199,14 @@ Tactic FightFollowers(PlayerbotAI* ai, Creature* boss, std::vector<Hazard> const
     for (Group::MemberSlot const& member : bot->GetGroup()->GetMemberSlots())
     {
         Player* player = bot->GetMap()->GetPlayer(member.guid);
-        if (!player || !player->IsAlive() || !bot->IsWithinDistInMap(player, 45.0f))
+        if (!player || !player->IsAlive())
             continue;
 
-        if (IsTank(player))
+        if (IsTank(player) && bot->IsWithinDistInMap(player, 75.0f))
             tank = player;
+
+        if (!bot->IsWithinDistInMap(player, 45.0f))
+            continue;
 
         Unit* wounded = nullptr;
         uint32 count = 0;
@@ -196,6 +233,18 @@ Tactic FightFollowers(PlayerbotAI* ai, Creature* boss, std::vector<Hazard> const
             largest = count;
         }
     }
+
+    if (tank == bot && bot->HealthBelowPct(55))
+        if (Tactic defend = TankCooldown(ai, nearby >= 6 || bot->HealthBelowPct(35)); defend.response != Response::None)
+            return defend;
+
+    if (healer && tank && (!bot->IsWithinDistInMap(tank, 36.0f) || !bot->IsWithinLOSInMap(tank)))
+        if (Tactic move = RegainSight(bot, tank, hazards); move.response == Response::Move)
+            return move;
+
+    if (healer && tank && tank->HealthBelowPct(65))
+        if (Tactic heal = HealFocusedTarget(ai, tank, true); heal.response != Response::None)
+            return heal;
 
     if (healer && threatened && largest >= 3 && threatened->HealthBelowPct(80))
     {
