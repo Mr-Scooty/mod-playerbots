@@ -51,7 +51,9 @@ enum GrimBatolCreatures
     EmpoweringFlames       = 41045,
     Fissure                = 41091,
     Net                    = 42570,
-    SkardynTrogg           = 45467
+    SkardynTrogg           = 45467,
+    LavaPatch              = 48711,
+    SecondCorruptor        = 48844
 };
 
 enum GrimBatolSpells
@@ -71,6 +73,7 @@ enum GrimBatolSpells
     SiphonEssence          = 75755,
     UmbralMending          = 75763,
     FeebleBody             = 75792,
+    ShieldOfNightmares     = 75809,
     AbsorbEarth            = 76004,
     AbsorbWater            = 76029,
     AbsorbThunder          = 76095,
@@ -471,6 +474,8 @@ Tactic Forgemaster(Player* bot, Creature* boss)
 {
     std::vector<Hazard> hazards;
     AddHazards(bot, hazards, CaveIn, 6.5f);
+    if (bot->GetMap()->IsHeroic())
+        AddHazards(bot, hazards, LavaPatch, 6.5f);
 
     if (EncounterAura(boss, Encumbered) && boss->GetVictim() == bot)
     {
@@ -503,7 +508,7 @@ Tactic Forgemaster(Player* bot, Creature* boss)
         return Tactic::Hold();
     }
 
-    if (boss->HasAura(PersonalPhalanx) && !IsHealer(bot))
+    if (boss->HasAura(PersonalPhalanx) && (bot->GetMap()->IsHeroic() || !IsHealer(bot)))
         if (Tactic flank = FlankShield(bot, boss, hazards); flank.response == Response::Move)
             return flank;
 
@@ -631,19 +636,32 @@ Tactic DukeOfBelow(PlayerbotAI* ai, Creature* boss)
             }
         }
 
-    // The corruptor runs to the eggs without entering combat. Intercept
-    // it in the room, slow it on the way and kick its heal if it gets there.
-    if (Creature* add = bot->FindNearestCreature(Corruptor, 115.0f))
+    // Both heroic runners head straight to their eggs without engaging.
+    // Check either route for a heal before committing to the closer one.
+    Creature* add = nullptr;
+    for (uint32 entry : { Corruptor, SecondCorruptor })
     {
-        if (Casting(add) == UmbralMending)
-            if (Tactic kick = Interrupt(ai, add); kick.response != Response::None)
-                return kick;
+        if (Creature* runner = bot->FindNearestCreature(entry, 115.0f))
+        {
+            if (runner->HasAura(ShieldOfNightmares) || !bot->IsValidAttackTarget(runner) || !bot->IsWithinLOSInMap(runner))
+                continue;
 
+            if (Casting(runner) == UmbralMending || Casting(runner) == SiphonEssence)
+                if (Tactic kick = Interrupt(ai, runner); kick.response != Response::None)
+                    return kick;
+
+            if (!add || bot->GetExactDist2d(runner) < bot->GetExactDist2d(add))
+                add = runner;
+        }
+    }
+
+    if (add)
+    {
         if (!Casting(add))
             if (Tactic slow = Snare(ai, add); slow.response != Response::None)
                 return slow;
 
-        if (!IsTank(bot) && !IsHealer(bot) && bot->IsValidAttackTarget(add) && bot->IsWithinLOSInMap(add))
+        if (!IsTank(bot) && !IsHealer(bot))
         {
             // Both routes pass the doorway before turning towards the eggs.
             // Meet the runner there instead of chasing it up the entrance.
