@@ -149,12 +149,12 @@ Tactic JumpQuake(Player* bot)
     return {};
 }
 
-Tactic RegainSight(Player* healer, Player* tank, std::vector<Hazard> const& hazards)
+Tactic RegainSight(Player* healer, Player* ally, std::vector<Hazard> const& hazards)
 {
-    // A well can separate the healer from the tank on the other side of
-    // the steps. Move into healing range without crossing the well.
-    float angle = healer->GetAngle(tank);
-    float closest = healer->GetExactDist2d(tank);
+    // A well can split the party across the steps. Move into healing
+    // range without crossing the well.
+    float angle = healer->GetAngle(ally);
+    float closest = healer->GetExactDist2d(ally);
     Tactic approach;
     for (float distance : { 7.0f, 12.0f, 16.0f })
         for (float offset : { 0.0f, 0.45f, -0.45f, 0.9f, -0.9f, 1.35f, -1.35f })
@@ -169,8 +169,8 @@ Tactic RegainSight(Player* healer, Player* tank, std::vector<Hazard> const& haza
             if (move.response != Response::Move)
                 continue;
 
-            float range = tank->GetExactDist2d(x, y);
-            if (range < 34.0f && tank->IsWithinLOS(x, y, move.point.GetPositionZ() + 1.0f))
+            float range = ally->GetExactDist2d(x, y);
+            if (range < 34.0f && ally->IsWithinLOS(x, y, move.point.GetPositionZ() + 1.0f))
                 return move;
 
             if (range < closest)
@@ -238,22 +238,34 @@ Tactic FightFollowers(PlayerbotAI* ai, Creature* boss, std::vector<Hazard> const
         if (Tactic defend = TankCooldown(ai, nearby >= 6 || bot->HealthBelowPct(35)); defend.response != Response::None)
             return defend;
 
-    if (healer && tank && (!bot->IsWithinDistInMap(tank, 36.0f) || !bot->IsWithinLOSInMap(tank)))
-        if (Tactic move = RegainSight(bot, tank, hazards); move.response == Response::Move)
-            return move;
-
-    if (healer && tank && tank->HealthBelowPct(65))
-        if (Tactic heal = HealFocusedTarget(ai, tank, true); heal.response != Response::None)
-            return heal;
-
-    if (healer && threatened && largest >= 3 && threatened->HealthBelowPct(80))
+    if (healer)
     {
-        if (threatened == bot && !bot->HasAura(22812))
-            if (Tactic bark = CastAvailable(ai, bot, { 22812 }); bark.response != Response::None)
-                return bark;
+        // Area damage can draw the entire wave onto a caster. Keep the
+        // tank in reach, but cover the wave's victim while the tank is safe.
+        bool tankInDanger = tank && tank->HealthBelowPct(65);
+        bool swarmed = threatened && largest >= 3 && threatened->HealthBelowPct(80);
+        Player* ally = swarmed && !tankInDanger ? threatened : tank;
+        if (ally && (!bot->IsWithinDistInMap(ally, 36.0f) || !bot->IsWithinLOSInMap(ally)))
+            if (Tactic move = RegainSight(bot, ally, hazards); move.response == Response::Move)
+                return move;
 
-        if (Tactic heal = HealFocusedTarget(ai, threatened, true); heal.response != Response::None)
-            return heal;
+        if (tankInDanger || swarmed)
+        {
+            if (ally == bot && !bot->HasAura(22812))
+                if (Tactic bark = CastAvailable(ai, bot, { 22812 }); bark.response != Response::None)
+                    return bark;
+
+            // Rejuvenation allows an immediate Swiftmend without moving
+            // Lifebloom off the tank.
+            if (ally != tank && !ally->HasAura(774, bot->GetGUID()))
+                if (Tactic hot = CastAvailable(ai, ally, { 774 }); hot.response != Response::None)
+                    return hot;
+
+            if (Tactic heal = HealFocusedTarget(ai, ally, true); heal.response != Response::None)
+                return heal;
+
+            return Tactic::Hold();
+        }
     }
 
     // Bring the waves together for Thunder Clap, Blood Boil and similar

@@ -530,7 +530,7 @@ Tactic HealFocusedTarget(PlayerbotAI* ai, Player* tank, bool heavyDamage)
             quick.response != Response::None)
             return quick;
 
-    if (healer->getClass() == CLASS_DRUID && tank->HealthAbovePct(55))
+    if (healer->getClass() == CLASS_DRUID && tank->HealthAbovePct(55) && IsTank(tank))
         if (Tactic hot = MaintainLifebloom(ai, tank); hot.response != Response::None)
             return hot;
 
