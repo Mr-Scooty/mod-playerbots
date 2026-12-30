@@ -99,29 +99,6 @@ Tactic HandleReckoning(PlayerbotAI* ai, std::vector<Hazard>& hazards)
     return {};
 }
 
-Tactic HandleSwarm(PlayerbotAI* ai, uint32 nearby, Player* ally)
-{
-    Player* bot = ai->GetBot();
-    if (IsTank(bot))
-    {
-        if (ally)
-        {
-            if (Tactic protect = CastAvailable(ai, ally, { 31789 }); protect.response != Response::None)
-                return protect;
-            if (nearby >= 3)
-                if (Tactic taunt = CastAvailable(ai, bot, { 1161, 5209 }); taunt.response != Response::None)
-                    return taunt;
-        }
-        if (nearby >= 2)
-            return CastAvailable(ai, bot, { 6343, 77758, 779, 48721, 26573, 2812 });
-        return {};
-    }
-
-    if (nearby >= 3)
-        return CastAvailable(ai, bot, { 51723, 1449, 48721, 2812 });
-    return {};
-}
-
 Tactic FightVipers(PlayerbotAI* ai)
 {
     Player* bot = ai->GetBot();

@@ -23,6 +23,7 @@
 #include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "Vehicle.h"
+#include <algorithm>
 
 namespace CataclysmDungeons
 {
@@ -483,6 +484,29 @@ Tactic CastAvailable(PlayerbotAI* ai, Unit* target, std::initializer_list<uint32
     return {};
 }
 
+Tactic HandleSwarm(PlayerbotAI* ai, uint32 nearby, Player* ally)
+{
+    Player* bot = ai->GetBot();
+    if (IsTank(bot))
+    {
+        if (ally)
+        {
+            if (Tactic protect = CastAvailable(ai, ally, { 31789 }); protect.response != Response::None)
+                return protect;
+            if (nearby >= 3)
+                if (Tactic taunt = CastAvailable(ai, bot, { 1161, 5209 }); taunt.response != Response::None)
+                    return taunt;
+        }
+        if (nearby >= 2)
+            return CastAvailable(ai, bot, { 6343, 77758, 779, 48721, 26573, 2812 });
+        return {};
+    }
+
+    if (nearby >= 3)
+        return CastAvailable(ai, bot, { 51723, 1449, 48721, 2812 });
+    return {};
+}
+
 Tactic HealFocusedTarget(PlayerbotAI* ai, Player* tank, bool heavyDamage)
 {
     Player* healer = ai->GetBot();
@@ -679,6 +703,25 @@ void AddHazards(Player* bot, std::vector<Hazard>& hazards, uint32 entry, float r
     for (Creature* effect : effects)
         if (effect->IsAlive() && std::abs(effect->GetPositionZ() - bot->GetPositionZ()) < 7.0f)
             hazards.push_back({ effect->GetPosition(), radius });
+}
+
+bool ClearApproach(Position const& from, Position const& to, std::vector<Hazard> const& hazards)
+{
+    // Project each hazard centre onto the segment. A safe endpoint is
+    // insufficient when a cave-in or a well covers the direct approach.
+    float dx = to.GetPositionX() - from.GetPositionX();
+    float dy = to.GetPositionY() - from.GetPositionY();
+    float lengthSq = dx * dx + dy * dy;
+    for (Hazard const& hazard : hazards)
+    {
+        float x = hazard.center.GetPositionX() - from.GetPositionX();
+        float y = hazard.center.GetPositionY() - from.GetPositionY();
+        float t = lengthSq > 0.0f ? std::clamp((x * dx + y * dy) / lengthSq, 0.0f, 1.0f) : 0.0f;
+        if (hazard.center.IsInDist2d(from.GetPositionX() + t * dx, from.GetPositionY() + t * dy, hazard.radius))
+            return false;
+    }
+
+    return true;
 }
 
 Tactic Avoid(Player* bot, std::vector<Hazard> const& hazards, Position const* center, float radius, float heightTolerance)

@@ -7,7 +7,9 @@
 
 #include "Creature.h"
 #include "DynamicObject.h"
+#include "Group.h"
 #include "InstanceScript.h"
+#include "Map.h"
 #include "MotionMaster.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
@@ -147,6 +149,96 @@ Tactic JumpQuake(Player* bot)
     return {};
 }
 
+Tactic FightFollowers(PlayerbotAI* ai, Creature* boss, std::vector<Hazard> const& hazards)
+{
+    Player* bot = ai->GetBot();
+    bool shield = boss->HasAura(EnergyShield);
+    bool healer = IsHealer(bot);
+    Player* tank = nullptr;
+    Player* threatened = nullptr;
+    Unit* target = nullptr;
+    uint32 largest = 0;
+    uint32 nearby = 0;
+
+    // Both waves pick targets before they reach the party. Intercept them
+    // where they converge instead of chasing a single follower to its spawn.
+    for (Group::MemberSlot const& member : bot->GetGroup()->GetMemberSlots())
+    {
+        Player* player = bot->GetMap()->GetPlayer(member.guid);
+        if (!player || !player->IsAlive() || !bot->IsWithinDistInMap(player, 45.0f))
+            continue;
+
+        if (IsTank(player))
+            tank = player;
+
+        Unit* wounded = nullptr;
+        uint32 count = 0;
+        for (Unit* enemy : player->getAttackers())
+        {
+            if (enemy->GetEntry() != DevoutFollower || !bot->IsValidAttackTarget(enemy))
+                continue;
+
+            if (bot->GetExactDist(enemy) < 8.0f)
+                ++nearby;
+
+            if (player->GetExactDist(enemy) > 9.0f)
+                continue;
+
+            ++count;
+            if (!wounded || enemy->GetHealth() < wounded->GetHealth())
+                wounded = enemy;
+        }
+
+        if (count > largest)
+        {
+            threatened = player;
+            target = wounded;
+            largest = count;
+        }
+    }
+
+    if (healer && threatened && largest >= 3 && threatened->HealthBelowPct(80))
+    {
+        if (threatened == bot && !bot->HasAura(22812))
+            if (Tactic bark = CastAvailable(ai, bot, { 22812 }); bark.response != Response::None)
+                return bark;
+
+        if (Tactic heal = HealFocusedTarget(ai, threatened, true); heal.response != Response::None)
+            return heal;
+    }
+
+    // Bring the waves together for Thunder Clap, Blood Boil and similar
+    // attacks. Seismic Shard and Gravity Well take precedence.
+    if (tank && tank != bot && (shield || (largest >= 3 && threatened == bot)) &&
+        bot->GetExactDist(tank) > 6.0f && ClearApproach(*bot, *tank, hazards))
+        if (Tactic gather = PositionAt(bot, *tank); gather.response == Response::Move)
+            return gather;
+
+    if (healer)
+        return {};
+
+    if (Tactic aoe = HandleSwarm(ai, nearby, threatened != bot ? threatened : nullptr); aoe.response != Response::None)
+        return aoe;
+
+    bool melee = tank == bot || !PlayerbotAI::IsRanged(bot);
+    if (target && (shield || (largest >= 3 && (tank != bot || threatened != bot))))
+    {
+        if (melee && !ClearApproach(*bot, *target, hazards))
+            return Tactic::Hold();
+
+        if (melee && bot->GetExactDist(target) > 6.0f)
+            if (Tactic gather = PositionAt(bot, *target); gather.response == Response::Move)
+                return gather;
+
+        return Tactic::Focus(target);
+    }
+
+    if (!shield && bot->IsValidAttackTarget(boss))
+        return Tactic::Focus(boss);
+
+    return melee ? Tactic::Hold() : Tactic{};
+}
+
 Tactic StonecorePacks(PlayerbotAI* ai)
 {
     Player* bot = ai->GetBot();
@@ -237,6 +329,8 @@ Tactic Stonecore(PlayerbotAI* ai)
 
         std::vector<Hazard> hazards;
         AddHazards(bot, hazards, GravityWell, 11.0f);
+        if (Casting(boss) == EnergyShield)
+            hazards.push_back({ boss->GetPosition(), 6.0f });
         if (DynamicObject* shard = boss->GetDynObject(SeismicShard))
             hazards.push_back({ shard->GetPosition(), 5.5f });
 
@@ -253,11 +347,7 @@ Tactic Stonecore(PlayerbotAI* ai)
         if (dodge.response == Response::Hold)
             return dodge;
 
-        if (boss->HasAura(EnergyShield) && !IsHealer(bot))
-            if (Creature* follower = FindEnemy(bot, DevoutFollower, 35.0f))
-                return Tactic::Focus(follower);
-
-        return {};
+        return FightFollowers(ai, boss, hazards);
     }
 
     if (!IsTank(bot) && !IsHealer(bot) && instance->GetBossState(Slabhide) == DONE)
