@@ -12,10 +12,13 @@
 #include "InstanceScript.h"
 #include "LastSpellCastValue.h"
 #include "Map.h"
+#include "MotionMaster.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
+#include "Spell.h"
 #include "SpellAuras.h"
+#include "SpellMgr.h"
 #include "WorldSession.h"
 #include <chrono>
 #include <ctime>
@@ -33,6 +36,7 @@ enum PinnacleEncounters
 
 enum PinnacleCreatures
 {
+    Twister             = 47342,
     ErtansVortex        = 46007,
     HowlingGale         = 45572,
     SkyfallStar         = 52019,
@@ -48,6 +52,7 @@ enum PinnacleSpells
     Gale                = 85084,
     Wind                = 88244,
     ChillingBreath      = 88308,
+    StaticCling         = 87618,
     Supremacy           = 86930,
     GroundingField      = 87726,
     SlipstreamEnter     = 84965,
@@ -150,6 +155,14 @@ Tactic Cyclones(Player* bot, Creature* boss)
 
 Tactic FaceWind(Player* bot, Creature* boss)
 {
+    if (bot->GetMap()->IsHeroic())
+    {
+        std::vector<Hazard> hazards;
+        AddHazards(bot, hazards, Twister, 5.0f);
+        if (Tactic dodge = Avoid(bot, hazards, &WindCenter, 31.0f, 3.0f); dodge.response == Response::Move)
+            return dodge;
+    }
+
     // A healer or ranged attacker can take threat during a wind change.
     // Moving upwind at casting range would lead the dragon off the platform.
     bool targeted = boss->GetVictim() == bot;
@@ -207,6 +220,13 @@ Tactic FaceWind(Player* bot, Creature* boss)
 
 Tactic Shelter(Player* bot, Creature* boss)
 {
+    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE)
+        return Tactic::Hold();
+
+    if (Spell* spell = boss->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+        if (spell->GetSpellInfo()->Id == StaticCling && spell->GetRemainingCastTime() <= 550)
+            return JumpInPlace(bot);
+
     // Read the same three corners the server tests for storm damage. The
     // protective aura itself starts after the first damaging tick.
     if (boss->HasAura(Supremacy) || boss->FindNearestCreature(UnstableField, 90.0f) ||
@@ -316,7 +336,7 @@ Tactic PinnaclePacks(PlayerbotAI* ai)
         if (!enemy->IsAlive() || !enemy->IsInCombat())
             continue;
 
-        if (DynamicObject* hurricane = enemy->GetDynObject(Hurricane))
+        if (DynamicObject* hurricane = enemy->GetDynObject(sSpellMgr->GetSpellIdForDifficulty(Hurricane, enemy)))
             hazards.push_back({ hurricane->GetPosition(), 9.5f });
 
         if (enemy->HasAura(StormSurge))

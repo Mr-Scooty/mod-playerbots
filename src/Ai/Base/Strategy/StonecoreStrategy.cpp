@@ -7,6 +7,7 @@
 
 #include "Creature.h"
 #include "DynamicObject.h"
+#include "GameObject.h"
 #include "Group.h"
 #include "InstanceScript.h"
 #include "Map.h"
@@ -15,6 +16,8 @@
 #include "PlayerbotAI.h"
 #include "Spell.h"
 #include "SpellAuras.h"
+#include "SpellMgr.h"
+#include <algorithm>
 
 namespace CataclysmDungeons
 {
@@ -45,6 +48,8 @@ enum StonecoreSpells
     Submerge         = 81629,
     Charging         = 81828,
     FallingRock      = 80654,
+    CrystalStorm     = 92265,
+    StormPulse       = 92301,
     GroundSlam       = 78903,
     Bulwark          = 78939,
     SpikeShield      = 78835,
@@ -63,6 +68,66 @@ enum StonecoreSpells
 // Keep retreats in the open space on the Azil side, away from any packs
 // the party bypassed on the way to Ozruk.
 Position const OzrukRoom = { 1496.0f, 1068.0f, 217.3f };
+
+Tactic HideFromStorm(Player* bot, Creature* boss, std::vector<Hazard> const& hazards)
+{
+    if (!boss->IsWithinLOSInMap(bot))
+        return Tactic::Hold();
+
+    // A fallen stalactite is a collision object. Check the actual line of
+    // sight from Slabhide before committing to a spot behind a rock.
+    std::vector<GameObject*> cover;
+    boss->GetGameObjectListWithEntryInGrid(cover, 204337, 36.0f);
+    float nearest = 35.0f;
+    Tactic retreat;
+    for (GameObject* rock : cover)
+    {
+        if (!rock->isSpawned() || rock->GetExactDist2d(boss) < boss->GetCombatReach() ||
+            std::abs(rock->GetPositionZ() - boss->GetPositionZ()) > 4.0f)
+            continue;
+
+        float angle = boss->GetAngle(rock);
+        float dx = 4.0f * std::cos(angle);
+        float dy = 4.0f * std::sin(angle);
+        float x = rock->GetPositionX() + dx;
+        float y = rock->GetPositionY() + dy;
+        float z = rock->GetPositionZ();
+        float distance = bot->GetExactDist2d(x, y);
+        if (distance >= nearest)
+            continue;
+
+        float floor = bot->GetMapHeight(x, y, z + 3.0f, true, 12.0f);
+        Position pos{ x, y, floor };
+        if (!std::isfinite(floor) || std::abs(floor - z) > 2.0f || boss->IsWithinLOS(x, y, floor) ||
+            std::any_of(hazards.begin(), hazards.end(), [&pos](Hazard const& hazard)
+            { return pos.GetExactDist2d(hazard.center) < hazard.radius; }))
+            continue;
+
+        if (bot->IsWithinLOS(x, y, floor))
+        {
+            nearest = distance;
+            retreat = Tactic::Dodge(pos);
+            continue;
+        }
+
+        // From melee range the rock blocks the bot's direct route as well.
+        // Approach a visible side first, then turn behind it.
+        for (float side : { -1.0f, 1.0f })
+        {
+            Position corner{ rock->GetPositionX() - side * dy, rock->GetPositionY() + side * dx, z };
+            float length = bot->GetExactDist2d(corner) + corner.GetExactDist2d(pos);
+            if (length >= nearest || !ClearApproach(corner, pos, hazards))
+                continue;
+
+            if (Tactic move = TakeCover(bot, corner, 0.5f); move.response == Response::Move)
+            {
+                nearest = length;
+                retreat = move;
+            }
+        }
+    }
+    return retreat;
+}
 
 Tactic RetreatFromOzruk(Player* bot, Creature* boss, float distance)
 {
@@ -105,7 +170,7 @@ Tactic HandleOzruk(PlayerbotAI* ai, Creature* boss)
 Tactic DodgeCorborus(Player* bot, Creature* boss)
 {
     std::vector<Hazard> hazards;
-    if (DynamicObject* barrage = boss->GetDynObject(CrystalBarrage))
+    if (DynamicObject* barrage = boss->GetDynObject(sSpellMgr->GetSpellIdForDifficulty(CrystalBarrage, boss)))
         hazards.push_back({ barrage->GetPosition(), 6.5f });
 
     // The charge runs from the warning creature across the eruption point.
@@ -130,25 +195,6 @@ Tactic DodgeCorborus(Player* bot, Creature* boss)
 
 // Client jumps last about 0.73 s. A short hop on level ground keeps the
 // server following the same arc, even for a stationary melee player.
-Tactic JumpQuake(Player* bot)
-{
-    if (bot->IsFalling())
-        return {};
-
-    for (uint8 i = 0; i < 4; ++i)
-    {
-        float angle = bot->GetOrientation() + i * float(M_PI) / 2.0f;
-        float x = bot->GetPositionX() + std::cos(angle);
-        float y = bot->GetPositionY() + std::sin(angle);
-        float z = bot->GetPositionZ();
-        float floor = bot->GetMapHeight(x, y, z + 1.0f, true, 3.0f);
-        if (std::abs(floor - z) <= 0.5f && bot->IsWithinLOS(x, y, floor + 1.0f))
-            return Tactic::Jump({ x, y, floor });
-    }
-
-    return {};
-}
-
 Tactic RegainSight(Player* healer, Player* ally, std::vector<Hazard> const& hazards)
 {
     // A well can split the party across the steps. Move into healing
@@ -316,7 +362,7 @@ Tactic StonecorePacks(PlayerbotAI* ai)
         if (Spell* spell = enemy->GetCurrentSpell(CURRENT_GENERIC_SPELL))
         {
             if (Casting(enemy) == Quake && spell->GetRemainingCastTime() <= 550 && bot->IsWithinLOSInMap(enemy))
-                return JumpQuake(bot);
+                return JumpInPlace(bot);
 
             if (Casting(enemy) == ForceOfEarth)
                 if (Tactic stop = Interrupt(ai, enemy); stop.response != Response::None)
@@ -378,6 +424,12 @@ Tactic Stonecore(PlayerbotAI* ai)
             if (DynamicObject* shade = rock->GetDynObject(FallingRock))
                 if (bot->GetExactDist2d(shade) < 15.0f)
                     hazards.push_back({ shade->GetPosition(), 3.5f });
+
+        if (Creature* boss = instance->GetCreature(Slabhide))
+            if (bot->GetMap()->IsHeroic() && (Casting(boss) == CrystalStorm || boss->HasAura(StormPulse) ||
+                (boss->HasReactState(REACT_PASSIVE) && !boss->IsGravityDisabled() && !boss->isMoving())))
+                if (Tactic cover = HideFromStorm(bot, boss, hazards); cover.response != Response::None)
+                    return cover;
 
         return Avoid(bot, hazards);
     }

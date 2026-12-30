@@ -488,8 +488,17 @@ Tactic ConstructOfDestruction(PlayerbotAI* ai)
         if (Tactic interrupt = Interrupt(ai, seeker); interrupt.response != Response::None)
             return interrupt;
 
-    // Setesh ignores threat. On normal the portal is untargetable and the
-    // tank should hold the shielded sentinel while others kill seekers.
+    // Setesh ignores threat. The tank should hold the shielded sentinel
+    // while the damage dealers close each active heroic portal.
+    if (bot->GetMap()->IsHeroic() && !IsTank(bot) && !IsHealer(bot))
+    {
+        std::vector<Creature*> portals;
+        bot->GetCreatureListWithEntryInGrid(portals, 41055, 95.0f);
+        for (Creature* portal : portals)
+            if (portal->HasAura(76714) && bot->IsValidAttackTarget(portal) && bot->IsWithinLOSInMap(portal))
+                return Tactic::Focus(portal);
+    }
+
     if (IsTank(bot))
         if (Creature* sentinel = FindEnemy(bot, 41208, 70.0f))
             return Tactic::Focus(sentinel);

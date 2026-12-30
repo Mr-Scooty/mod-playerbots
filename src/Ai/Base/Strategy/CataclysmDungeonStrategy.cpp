@@ -786,6 +786,25 @@ Tactic Avoid(Player* bot, std::vector<Hazard> const& hazards, Position const* ce
 
 // Find the nearer side of the cone. Keep the bot on the same floor and
 // check both flanks, since one can be blocked by a cave-in or a wall.
+Tactic JumpInPlace(Player* bot)
+{
+    if (bot->IsFalling())
+        return {};
+
+    for (uint8 i = 0; i < 4; ++i)
+    {
+        float angle = bot->GetOrientation() + i * float(M_PI) / 2.0f;
+        float x = bot->GetPositionX() + std::cos(angle);
+        float y = bot->GetPositionY() + std::sin(angle);
+        float z = bot->GetPositionZ();
+        float floor = bot->GetMapHeight(x, y, z + 1.0f, true, 3.0f);
+        if (std::abs(floor - z) <= 0.5f && bot->IsWithinLOS(x, y, floor + 1.0f))
+            return Tactic::Jump({ x, y, floor });
+    }
+
+    return {};
+}
+
 Tactic StepAside(Player* bot, Creature* source, float arc, float range, std::vector<Hazard> const& hazards, float maxRadius)
 {
     float distance = bot->GetExactDist2d(source);

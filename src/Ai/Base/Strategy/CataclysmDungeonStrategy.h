@@ -73,6 +73,7 @@ void AddHazards(Player* bot, std::vector<Hazard>& hazards, uint32 entry, float r
 bool ClearApproach(Position const& from, Position const& to, std::vector<Hazard> const& hazards);
 Tactic Avoid(Player* bot, std::vector<Hazard> const& hazards, Position const* center = nullptr,
     float radius = 0.0f, float heightTolerance = 0.0f);
+Tactic JumpInPlace(Player* bot);
 Tactic StepAside(Player* bot, Creature* source, float arc, float range, std::vector<Hazard> const& hazards = {},
     float maxRadius = 40.0f);
 Tactic PositionAt(Player* bot, Position const& dest, float tolerance = 1.5f);

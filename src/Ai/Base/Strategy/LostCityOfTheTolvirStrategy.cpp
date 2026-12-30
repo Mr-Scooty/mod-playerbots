@@ -26,6 +26,8 @@ enum LostCityData
     Barim         = 2,
     Siamat        = 3,
     Lockmaw       = 4,
+    Augh          = 5,
+    Phoenix       = 7,
     Harbinger     = 8,
     FirstServant  = 10,
     LastServant   = 12
@@ -51,7 +53,8 @@ enum LostCityCreatures
     AughWhirlwind       = 45378,
     AughBlowDart        = 45379,
     WindTunnel          = 48092,
-    Landing             = 48097
+    Landing             = 48097,
+    BlazeFire           = 48907
 };
 
 enum LostCitySpells
@@ -69,7 +72,9 @@ enum LostCitySpells
     DeflectingWinds     = 84589,
     SmokeBomb           = 84768,
     Whirlwind           = 84784,
-    Countdown           = 85523
+    Countdown           = 85523,
+    BossWhirlwind       = 91408,
+    BlazeOfTheHeavens   = 95248
 };
 
 Position const Courtyard = { -10869.0f, -1369.0f, 15.4f };
@@ -219,6 +224,13 @@ Tactic HighProphet(PlayerbotAI* ai, InstanceScript* instance, Creature* boss)
     Player* bot = ai->GetBot();
     std::vector<Hazard> hazards;
     AddHazards(bot, hazards, HeavensFury, 6.0f);
+    if (bot->GetMap()->IsHeroic())
+    {
+        AddHazards(bot, hazards, BlazeFire, 4.5f);
+        if (Creature* blaze = instance->GetCreature(Phoenix))
+            if (blaze->HasAura(BlazeOfTheHeavens))
+                hazards.push_back({ blaze->GetPosition(), 5.0f });
+    }
     bool banished = bot->HasAura(Darkness);
     if (banished && boss->HasAura(Repentance))
         hazards.push_back({ boss->GetPosition(), 15.0f });
@@ -391,6 +403,15 @@ Tactic LostCityOfTheTolvir(PlayerbotAI* ai)
 
     if (instance->GetBossState(Lockmaw) == IN_PROGRESS)
         return LockmawAndAugh(ai, instance->GetCreature(Lockmaw));
+
+    if (instance->GetBossState(Augh) == IN_PROGRESS)
+        if (Creature* augh = instance->GetCreature(Augh))
+        {
+            if (augh->HasAura(BossWhirlwind))
+                return Avoid(bot, { { augh->GetPosition(), 8.0f } });
+            if (!IsHealer(bot) && bot->IsValidAttackTarget(augh))
+                return Tactic::Focus(augh);
+        }
 
     if (instance->GetBossState(Barim) == IN_PROGRESS)
         if (Creature* boss = instance->GetCreature(Barim))
