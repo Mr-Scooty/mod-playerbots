@@ -104,6 +104,8 @@ Tactic Stonecore(PlayerbotAI* ai);
 Tactic VortexPinnacle(PlayerbotAI* ai);
 Tactic ZulAman(PlayerbotAI* ai);
 Tactic ZulGurub(PlayerbotAI* ai);
+Tactic HandleEndTime(PlayerbotAI* ai);
+bool UseTimeTransit(Player* bot, GameObject* device, uint8 option);
 
 class EncounterTrigger : public Trigger
 {

@@ -76,6 +76,8 @@ DungeonHandler GetDungeonHandler(Player* bot)
             return LostCityOfTheTolvir;
         case 859:
             return bot->GetMap()->IsHeroic() ? ZulGurub : nullptr;
+        case 938:
+            return bot->GetMap()->IsHeroic() ? HandleEndTime : nullptr;
         default:
             return nullptr;
     }
@@ -923,6 +925,13 @@ bool EncounterAction::Execute(Event /*event*/)
             if (GameObject* object = bot->GetGameObjectIfCanInteractWith(tactic.target))
                 if (!object->HasFlag(GAMEOBJECT_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE | GO_FLAG_LOCKED))
                 {
+                    if (tactic.gossipOption)
+                    {
+                        bot->GetMotionMaster()->Clear();
+                        bot->StopMoving();
+                        AI_VALUE(LastMovement&, "last movement").clear();
+                        return UseTimeTransit(bot, object, tactic.gossipOption);
+                    }
                     if (tactic.spellId)
                     {
                         bot->GetMotionMaster()->Clear();
@@ -951,6 +960,8 @@ bool EncounterAction::Execute(Event /*event*/)
             }
             return false;
         case Response::Cast:
+            if (tactic.target.IsEmpty() && tactic.spellId)
+                return bot->CastSpell(tactic.point, tactic.spellId) == SPELL_CAST_OK;
             if (Unit* caster = botAI->GetUnit(tactic.target))
                 return botAI->CastSpell(tactic.spellId, caster);
             return false;
