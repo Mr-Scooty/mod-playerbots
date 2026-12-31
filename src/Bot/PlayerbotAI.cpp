@@ -1808,6 +1808,7 @@ void PlayerbotAI::ApplyInstanceStrategies(uint32 mapId, bool tellMaster)
         case 568: // Zul'Aman
         case 859: // Zul'Gurub
         case 938: // End Time
+        case 940: // Hour of Twilight
         case 643:
             if (!bot->FindMap() || !bot->GetMap()->IsHeroic())
                 break;
