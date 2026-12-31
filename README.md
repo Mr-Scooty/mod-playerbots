@@ -54,6 +54,31 @@ Keep automatic login enabled so the server can bring characters online on demand
 - `MaxRandomBots` caps concurrent random bots. Keep it high enough to provide the required factions, levels and roles. Existing characters keep their levels. New characters can be initialized at a queued player's level within the configured limits. A queue can still wait if the pool lacks eligible bots.
 - Cancelling the last queue releases waiting bots. Dungeon bots remain with their group until the last player leaves. PvP bots leave when the match ends. World population targets and autonomous battleground starts are inactive in this mode.
 
+## Cataclysm raid groups on ShatterCore
+
+Start solo at level 85, outside instances and queues, with no other bots loaded.
+
+```text
+.playerbots raid <t11|t12|t13> <n|h> <main-tank|off-tank|dps|heals> <10|25>
+```
+
+For example, `.playerbots raid t12 h heals 25` makes you the raid leader and one of six healers. After the ready message, travel to the entrance yourself and type `/raid summon`. The command skips automatic summons even when `AiPlayerbot.SummonWhenGroup` is enabled. Use `.playerbots bot remove *` to dismiss the bots.
+
+| Raid size including you | Tanks | Healers | DPS |
+| --- | --- | --- | --- |
+| 10 | 2 | 3 | 5 |
+| 25 | 2 | 6 | 17 |
+
+Choose the role **you** will play. The group marks the main tank and sets raid difficulty. Your talents and equipment stay unchanged. You can also use `mt`, `ot`, `healer`, `10-man`, `25-man`, `normal` and `heroic`.
+
+| Tier | Normal bot item level cap | Heroic bot item level cap |
+| --- | --- | --- |
+| T11 | 359 | 372 |
+| T12 | 378 | 391 |
+| T13 | 397 | 410 |
+
+Tier limits equipment and leaves the choice of raid to you. The command rebuilds the selected addclass bots' talents and equipped items for this run. Existing instance lockouts still apply. The server needs enough available same-faction addclass characters and `AiPlayerbot.MaxAddedBots` of at least 9 or 24. Regular players need `AiPlayerbot.AddClassCommand` enabled and `AiPlayerbot.AutoInitOnly` disabled. Queue-only mode is supported.
+
 ## Installation
 
 Supported platforms are Ubuntu, Windows, and macOS. Other Linux distributions may work, but may not receive support.

@@ -48,6 +48,7 @@ public:
 
         static std::vector<ChatCommand> playerbotsCommandTable = {
             { "bot", rbac::RBAC_PERM_COMMAND_HELP, false, &HandlePlayerbotCommand, "" },
+            { "raid", rbac::RBAC_PERM_COMMAND_HELP, false, &HandleRaidCommand, "" },
             { "gtask", rbac::RBAC_PERM_COMMAND_GM, true, &HandleGuildTaskCommand, "" },
             { "pmon", rbac::RBAC_PERM_COMMAND_GM, true, &HandlePerfMonCommand, "" },
             { "rndbot", rbac::RBAC_PERM_COMMAND_GM, true, &HandleRandomPlayerbotCommand, "" },
@@ -65,6 +66,11 @@ public:
     static bool HandlePlayerbotCommand(ChatHandler* handler, char const* args)
     {
         return PlayerbotMgr::HandlePlayerbotMgrCommand(handler, args);
+    }
+
+    static bool HandleRaidCommand(ChatHandler* handler, char const* args)
+    {
+        return PlayerbotMgr::HandlePlayerbotMgrCommand(handler, (std::string("raid ") + args).c_str());
     }
 
     static bool HandleRandomPlayerbotCommand(ChatHandler* handler, char const* args)

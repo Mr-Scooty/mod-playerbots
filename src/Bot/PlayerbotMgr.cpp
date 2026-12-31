@@ -7,7 +7,9 @@
 
 #include <cstdio>
 #include <cstring>
+#include <sstream>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <openssl/sha.h>
 #include <iomanip>
@@ -33,6 +35,7 @@
 #include "PlayerbotWorldThreadProcessor.h"
 #include "Playerbots.h"
 #include "PlayerbotGuildMgr.h"
+#include "RaidRecruitment.h"
 #include "RandomPlayerbotMgr.h"
 #include "SharedDefines.h"
 #include "WorldSession.h"
@@ -201,7 +204,7 @@ bool PlayerbotHolder::IsAccountLinked(uint32 accountId, uint32 linkedAccountId)
     return result != nullptr;
 }
 
-void PlayerbotHolder::HandlePlayerBotLoginCallback(PlayerbotLoginQueryHolder const& holder)
+static Player* LoadPlayerBot(LoginQueryHolder const& holder, bool random)
 {
     uint32 botAccountId = holder.GetAccountId();
     // At login DBC locale should be what the server is set to use by default (as spells etc are hardcoded to ENUS this
@@ -211,7 +214,7 @@ void PlayerbotHolder::HandlePlayerBotLoginCallback(PlayerbotLoginQueryHolder con
 
     // ShatterCore: HandlePlayerLogin is the TC login entry point; bots bypass the
     // 4.3.4 connect-to-instance redirect entirely (no socket to reconnect)
-    botSession->SetQueueOnlyBot(sPlayerbotAIConfig.randomBotQueueOnly && !holder.GetMasterAccountId() &&
+    botSession->SetQueueOnlyBot(sPlayerbotAIConfig.randomBotQueueOnly && random &&
                                 sRandomPlayerbotMgr.IsRandomBot(holder.GetGuid().GetCounter()));
     botSession->LoadPermissions();
     botSession->HandlePlayerLogin(holder);
@@ -223,8 +226,19 @@ void PlayerbotHolder::HandlePlayerBotLoginCallback(PlayerbotLoginQueryHolder con
         LOG_DEBUG("mod-playerbots", "Bot player could not be loaded for account ID: {}", botAccountId);
         botSession->LogoutPlayer(true);
         delete botSession;
-        PlayerbotHolder::botLoading.erase(holder.GetGuid());
+        return nullptr;
+    }
 
+    sRandomPlayerbotMgr.OnPlayerLogin(bot);
+    return bot;
+}
+
+void PlayerbotHolder::HandlePlayerBotLoginCallback(PlayerbotLoginQueryHolder const& holder)
+{
+    Player* bot = LoadPlayerBot(holder, !holder.GetMasterAccountId());
+    if (!bot)
+    {
+        botLoading.erase(holder.GetGuid());
         return;
     }
 
@@ -239,7 +253,6 @@ void PlayerbotHolder::HandlePlayerBotLoginCallback(PlayerbotLoginQueryHolder con
                   masterAccountId);
     }
 
-    sRandomPlayerbotMgr.OnPlayerLogin(bot);
     auto op = std::make_unique<OnBotLoginOperation>(bot->GetGUID(), masterAccountId);
     PlayerbotWorldThreadProcessor::instance().QueueOperation(std::move(op));
 
@@ -372,6 +385,13 @@ void PlayerbotHolder::LogoutPlayerBot(ObjectGuid guid)
         PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot);
         if (!botAI)
             return;
+
+        // The core keeps offline raid members. A temporary addclass bot
+        // must release its spot before logout or it remains in this raid
+        // and cannot be recruited again. Keep ordinary alts and LFG intact.
+        if (Group* group = bot->GetGroup(); group && group->isRaidGroup() && !group->isLFGGroup() &&
+            !group->isBGGroup() && !group->isBFGroup() && sRandomPlayerbotMgr.IsAddclassBot(bot))
+            bot->RemoveFromGroup();
 
         // Queue group cleanup operation for world thread
         auto cleanupOp = std::make_unique<BotLogoutGroupCleanupOperation>(guid);
@@ -892,6 +912,26 @@ bool PlayerbotMgr::HandlePlayerbotMgrCommand(ChatHandler* handler, char const* a
         return false;
     }
 
+    std::string_view command(args);
+    if (command == "raid" || command.starts_with("raid "))
+    {
+        // Raid recruits are already on the world thread. The normal login
+        // path would queue an invite, summon the bot and randomize its role.
+        auto login = [](PlayerbotMgr& owner, LoginQueryHolder const& holder) -> Player*
+        {
+            Player* bot = LoadPlayerBot(holder, false);
+            if (bot)
+            {
+                sPlayerbotsMgr.AddPlayerbotData(bot, true);
+                owner.playerBots[bot->GetGUID()] = bot;
+                owner.OnBotLoginInternal(bot);
+            }
+            return bot;
+        };
+        handler->SendSysMessage(RaidRecruitment::Start(*mgr, args + 4, botLoading, login).c_str());
+        return true;
+    }
+
     std::vector<std::string> messages = mgr->HandlePlayerbotCommand(args, player);
     if (messages.empty())
         return true;
@@ -912,18 +952,21 @@ std::vector<std::string> PlayerbotHolder::HandlePlayerbotCommand(char const* arg
     {
         messages.push_back("usage: list/reload/tweak/self or add/addaccount/init/remove PLAYERNAME\n");
         messages.push_back("usage: addclass CLASSNAME [male|female|0|1]");
+        messages.push_back("usage: raid <t11|t12|t13> <n|h> <main-tank|off-tank|dps|heals> <10|25>");
         return messages;
     }
 
-    char* cmd = strtok((char*)args, " ");
-    char* charname = strtok(nullptr, " ");
-    char* genderArg = strtok(nullptr, " ");    // Added for gender choice [male|female|0|1] optionnel
-
-    if (!cmd)
+    std::istringstream input(args);
+    std::string command, nameArg, genderToken;
+    if (!(input >> command))
     {
         messages.push_back("usage: list/reload/tweak/self or add/init/remove PLAYERNAME or addclass CLASSNAME [male|female]");
         return messages;
     }
+
+    char const* cmd = command.c_str();
+    char const* charname = input >> nameArg ? nameArg.c_str() : nullptr;
+    char const* genderArg = input >> genderToken ? genderToken.c_str() : nullptr;
 
     if (!strcmp(cmd, "initself"))
     {
@@ -1215,6 +1258,7 @@ std::vector<std::string> PlayerbotHolder::HandlePlayerbotCommand(char const* arg
     std::string const cmdStr = cmd;
 
     std::unordered_set<std::string> bots;
+    bool const allControlled = charnameStr == "!" && master && master->GetSession()->GetSecurity() > SEC_GAMEMASTER;
     if (charnameStr == "*" && master)
     {
         Group* group = master->GetGroup();
@@ -1238,7 +1282,7 @@ std::vector<std::string> PlayerbotHolder::HandlePlayerbotCommand(char const* arg
         }
     }
 
-    if (charnameStr == "!" && master && master->GetSession()->GetSecurity() > SEC_GAMEMASTER)
+    else if (allControlled)
     {
         for (PlayerBotMap::const_iterator i = GetPlayerBotsBegin(); i != GetPlayerBotsEnd(); ++i)
         {
@@ -1248,7 +1292,9 @@ std::vector<std::string> PlayerbotHolder::HandlePlayerbotCommand(char const* arg
         }
     }
 
-    std::vector<std::string> chars = split(charnameStr, ',');
+    std::vector<std::string> chars;
+    if (charnameStr != "*" && !allControlled)
+        chars = split(charnameStr, ',');
     for (std::vector<std::string>::iterator i = chars.begin(); i != chars.end(); i++)
     {
         std::string s = *i;
