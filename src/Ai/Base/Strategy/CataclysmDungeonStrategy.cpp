@@ -78,6 +78,8 @@ DungeonHandler GetDungeonHandler(Player* bot)
             return bot->GetMap()->IsHeroic() ? ZulGurub : nullptr;
         case 938:
             return bot->GetMap()->IsHeroic() ? HandleEndTime : nullptr;
+        case 939:
+            return bot->GetMap()->IsHeroic() ? HandleWellOfEternity : nullptr;
         case 940:
             return bot->GetMap()->IsHeroic() ? HandleHourOfTwilight : nullptr;
         default:

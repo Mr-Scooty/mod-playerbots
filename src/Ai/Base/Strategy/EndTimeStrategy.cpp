@@ -271,7 +271,9 @@ Tactic FightMurozond(PlayerbotAI* ai, Creature* boss)
 
 bool UseTimeTransit(Player* bot, GameObject* device, uint8 option)
 {
-    if (bot->GetMapId() != 938 || bot->IsInCombat() || device->GetEntry() < 209437 || device->GetEntry() > 209443)
+    bool endTime = bot->GetMapId() == 938 && device->GetEntry() >= 209437 && device->GetEntry() <= 209443;
+    bool well = bot->GetMapId() == 939 && device->GetEntry() >= 209997 && device->GetEntry() <= 210000;
+    if ((!endTime && !well) || bot->IsInCombat() || !option)
         return false;
 
     // Select only an offered destination and let the instance perform the
@@ -279,7 +281,7 @@ bool UseTimeTransit(Player* bot, GameObject* device, uint8 option)
     bot->PlayerTalkClass->ClearMenus();
     device->Use(bot);
     GossipMenu const& menu = bot->PlayerTalkClass->GetGossipMenu();
-    if (menu.GetMenuId() != 13321)
+    if (menu.GetMenuId() != (well ? 13326 : 13321))
         return false;
 
     for (auto const& item : menu.GetMenuItems())
