@@ -1793,6 +1793,10 @@ void PlayerbotAI::ApplyInstanceStrategies(uint32 mapId, bool tellMaster)
         case 668:
             strategyName = "wotlk-hor";  // Halls of Reflection
             break;
+        case 754: // Throne of the Four Winds
+            if (bot->FindMap() && !bot->GetMap()->IsHeroic())
+                strategyName = "cataclysm dungeons";
+            break;
         case 645:
             // Keep the tank's Karsh movement strategy on both difficulties.
             if (!bot->FindMap() || !bot->GetMap()->IsHeroic())

@@ -35,7 +35,8 @@ enum class Response
     TurnAway,
     Cast,
     Stop,
-    Gossip
+    Gossip,
+    RideWind
 };
 
 // Trigger checks and action execution can be separated by other AI work.
@@ -104,6 +105,8 @@ Tactic Stonecore(PlayerbotAI* ai);
 Tactic VortexPinnacle(PlayerbotAI* ai);
 Tactic ZulAman(PlayerbotAI* ai);
 Tactic ZulGurub(PlayerbotAI* ai);
+Tactic HandleFourWinds(PlayerbotAI* ai);
+bool RideWind(PlayerbotAI* ai, Position const& destination);
 Tactic HandleEndTime(PlayerbotAI* ai);
 Tactic HandleWellOfEternity(PlayerbotAI* ai);
 Tactic HandleHourOfTwilight(PlayerbotAI* ai);

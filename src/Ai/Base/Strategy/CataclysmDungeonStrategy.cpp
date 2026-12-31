@@ -32,7 +32,7 @@ namespace
 uint8 Roles(Player* bot)
 {
     Group* group = bot->GetGroup();
-    if (group && group->isLFGGroup())
+    if (group && (group->isLFGGroup() || (bot->GetMapId() == 754 && group->isRaidGroup())))
         return group->GetLfgRoles(bot->GetGUID()) & (lfg::PLAYER_ROLE_TANK | lfg::PLAYER_ROLE_HEALER | lfg::PLAYER_ROLE_DAMAGE);
 
     return 0;
@@ -72,6 +72,8 @@ DungeonHandler GetDungeonHandler(Player* bot)
             return GrimBatol;
         case 725:
             return Stonecore;
+        case 754:
+            return bot->GetMap()->IsHeroic() ? nullptr : HandleFourWinds;
         case 755:
             return LostCityOfTheTolvir;
         case 859:
@@ -218,7 +220,7 @@ Tactic ChooseTactic(PlayerbotAI* ai)
 {
     Player* bot = ai->GetBot();
     if (!bot->IsAlive() || !bot->IsInWorld() || !bot->GetGroup() || bot->IsBeingTeleported() ||
-        (bot->GetVehicle() && bot->GetMapId() != 755 && bot->GetMapId() != 670 && bot->GetMapId() != 36))
+        (bot->GetVehicle() && bot->GetMapId() != 755 && bot->GetMapId() != 670 && bot->GetMapId() != 36 && bot->GetMapId() != 754))
         return {};
 
     DungeonHandler handler = GetDungeonHandler(bot);
@@ -362,7 +364,7 @@ public:
 
         Tactic const& tactic = trigger->GetTactic();
         // Facing and attack actions can replace the spline in mid-air.
-        if (tactic.response == Response::VehicleCast || tactic.response == Response::Land ||
+        if (tactic.response == Response::RideWind || tactic.response == Response::VehicleCast || tactic.response == Response::Land ||
             (tactic.response == Response::Hold &&
              (bot->GetVehicle() || bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE)))
             return 0.0f;
@@ -905,6 +907,8 @@ bool EncounterTrigger::IsActive()
         case Response::VehicleCast:
         case Response::Land:
             return true;
+        case Response::RideWind:
+            return botAI->CanMove() && !botAI->HasStrategy("stay", botAI->GetState());
         case Response::Jump:
         case Response::Move:
             if (!botAI->CanMove() || botAI->HasStrategy("stay", BOT_STATE_COMBAT))
@@ -923,6 +927,8 @@ bool EncounterAction::Execute(Event /*event*/)
     Tactic tactic = ChooseTactic(botAI);
     switch (tactic.response)
     {
+        case Response::RideWind:
+            return RideWind(botAI, tactic.point);
         case Response::Focus:
             return Attack(botAI->GetUnit(tactic.target));
         case Response::UseObject:
