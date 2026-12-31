@@ -57,6 +57,7 @@ public:
     static void Init();
     void Refresh();
     void Randomize(bool incremental);
+    bool InitRaidMember(uint8 spec, uint16 itemLevel);
     static std::list<uint32> classQuestIds;
     void ClearEverything();
     void InitSkills();
@@ -92,6 +93,8 @@ public:
     void InitGuild();
 
 private:
+    void InitEquipment(bool incremental, bool secondChance, uint16 raidItemLevel);
+
     enum class ProfessionSpecializationSpell : uint32
     {
         Weapon = 9787,

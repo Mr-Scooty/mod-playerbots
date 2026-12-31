@@ -2072,7 +2072,49 @@ void Shuffle(std::vector<uint32>& items)
 //     }
 // }
 
+// Only for dedicated addclass characters. Keep instance binds, quests, guilds
+// and professions intact, including when switching tiers on a returning bot.
+bool PlayerbotFactory::InitRaidMember(uint8 spec, uint16 itemLevel)
+{
+    Prepare();
+    bot->InitStatsForLevel(true);
+    bot->LearnDefaultSkills();
+    InitSkills();
+    InitClassSpells();
+    InitAvailableSpells();
+    InitTalentsBySpecNo(bot, spec, true);
+    if (!bot->GetPrimaryTalentTree(bot->GetActiveSpec()) || AiFactory::GetPlayerSpecTab(bot) != spec)
+        return false;
+
+    InitAvailableSpells();
+    InitSpecialSpells();
+    PlayerbotRepository::instance().Reset(botAI);
+    botAI->ResetStrategies(false);
+    InitEquipment(false, false, itemLevel);
+    if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND))
+        return false;
+
+    InitBags(false);
+    InitFood();
+    InitPotions();
+    InitReagents();
+    InitGlyphs();
+    if (level >= sPlayerbotAIConfig.minEnchantingBotLevel)
+        ApplyEnchantAndGemsNew();
+    InitPet();
+    InitPetTalents();
+    bot->SetFullHealth();
+    bot->SetPower(POWER_MANA, bot->GetMaxPower(POWER_MANA));
+    bot->SaveToDB(false);
+    return true;
+}
+
 void PlayerbotFactory::InitEquipment(bool incremental, bool second_chance)
+{
+    InitEquipment(incremental, second_chance, 0);
+}
+
+void PlayerbotFactory::InitEquipment(bool incremental, bool second_chance, uint16 raidItemLevel)
 {
     if (level < 5)
     {
@@ -2121,7 +2163,14 @@ void PlayerbotFactory::InitEquipment(bool incremental, bool second_chance)
     uint32 blevel = bot->getLevel();
     int32 delta = std::min(blevel, 10u);
 
-    bool isPvp = sRandomPlayerbotMgr.IsSpecPvp(bot->GetGUID().GetCounter(), bot->getClass());
+    // Reserve the off hand for a shield on protection builds. Arms,
+    // Retribution and the Blood/Unholy builds use a two-handed weapon.
+    bool shield = raidItemLevel && PlayerbotAI::IsTank(bot, true) &&
+                  (bot->getClass() == CLASS_WARRIOR || bot->getClass() == CLASS_PALADIN);
+    bool twoHand = raidItemLevel && !shield && (bot->getClass() == CLASS_WARRIOR ||
+        bot->getClass() == CLASS_DEATH_KNIGHT || (bot->getClass() == CLASS_PALADIN && !PlayerbotAI::IsHeal(bot, true)));
+
+    bool isPvp = !raidItemLevel && sRandomPlayerbotMgr.IsSpecPvp(bot->GetGUID().GetCounter(), bot->getClass());
 
     StatsWeightCalculator calculator(bot);
     if (isPvp)
@@ -2175,7 +2224,7 @@ void PlayerbotFactory::InitEquipment(bool incremental, bool second_chance)
 
         Item* oldItem = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
 
-        if (second_chance && oldItem)
+        if ((second_chance || raidItemLevel) && oldItem)
         {
             bot->DestroyItem(INVENTORY_SLOT_BAG_0, slot, true);
         }
@@ -2203,7 +2252,7 @@ void PlayerbotFactory::InitEquipment(bool incremental, bool second_chance)
         }
 
         int32 desiredQuality = itemQuality;
-        if (urand(0, 100) < 100 * sPlayerbotAIConfig.randomGearLoweringChance && desiredQuality > ITEM_QUALITY_NORMAL)
+        if (!raidItemLevel && urand(0, 100) < 100 * sPlayerbotAIConfig.randomGearLoweringChance && desiredQuality > ITEM_QUALITY_NORMAL)
             desiredQuality--;
 
         do
@@ -2216,7 +2265,7 @@ void PlayerbotFactory::InitEquipment(bool incremental, bool second_chance)
                     for (uint32 itemId : sRandomItemMgr.GetCachedEquipments(requiredLevel, inventoryType))
                     {
                         uint32 skipProb = 25;
-                        if (urand(1, 100) <= skipProb)
+                        if (!raidItemLevel && urand(1, 100) <= skipProb)
                             continue;
 
                         ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
@@ -2245,6 +2294,25 @@ void PlayerbotFactory::InitEquipment(bool incremental, bool second_chance)
 
                         if (proto->GetQuality() != desiredQuality)
                             continue;
+
+                        if (raidItemLevel)
+                        {
+                            if (proto->GetBaseItemLevel() > raidItemLevel)
+                                continue;
+
+                            if (slot == EQUIPMENT_SLOT_MAINHAND &&
+                                ((shield && inventoryType == INVTYPE_2HWEAPON) || (twoHand && inventoryType != INVTYPE_2HWEAPON)))
+                                continue;
+                            if (slot == EQUIPMENT_SLOT_OFFHAND && (twoHand || (shield && inventoryType != INVTYPE_SHIELD)))
+                                continue;
+
+                            bool pvp = false;
+                            for (uint8 i = 0; i < MAX_ITEM_PROTO_STATS; ++i)
+                                if (proto->GetItemStatType(i) == ITEM_MOD_RESILIENCE_RATING)
+                                    pvp = true;
+                            if (pvp)
+                                continue;
+                        }
 
                         if (proto->GetClass() == ITEM_CLASS_ARMOR &&
                             (slot == EQUIPMENT_SLOT_HEAD || slot == EQUIPMENT_SLOT_SHOULDERS ||
@@ -3050,7 +3118,8 @@ void PlayerbotFactory::InitSkills()
             SetRandomSkill(SKILL_POLEARMS);
             SetRandomSkill(SKILL_FIST_WEAPONS);
             SetRandomSkill(SKILL_THROWN);
-            bot->SetSkill(SKILL_DUAL_WIELD, 0, dualWieldLevel, dualWieldLevel);
+            if (sDBCManager.GetSkillRaceClassInfo(SKILL_DUAL_WIELD, bot->getRace(), bot->getClass()))
+                bot->SetSkill(SKILL_DUAL_WIELD, 0, dualWieldLevel, dualWieldLevel);
             bot->SetSkill(SKILL_PLATE_MAIL, 0, skillLevel, skillLevel);
             bot->SetCanDualWield(dualWieldLevel);
             break;
@@ -3158,6 +3227,10 @@ void PlayerbotFactory::InitSkills()
 
 void PlayerbotFactory::SetRandomSkill(uint16 id)
 {
+    // Only grant proficiencies that the character can retain on login.
+    if (!sSkillLineStore.LookupEntry(id) || !sDBCManager.GetSkillRaceClassInfo(id, bot->getRace(), bot->getClass()))
+        return;
+
     uint32 maxValue = level * 5;
 
     // do not let skill go beyond limit even if maxlevel > blizzlike
@@ -5013,7 +5086,6 @@ void PlayerbotFactory::ApplyEnchantAndGemsNew(bool /*destroyOld*/)
     //int32 bestGemEnchantId[4] = {-1, -1, -1, -1};  // 1, 2, 4, 8 color //not used, line marked for removal.
     //float bestGemScore[4] = {0, 0, 0, 0}; //not used, line marked for removal.
     std::vector<uint32> curCount = GetCurrentGemsCount();
-    uint8 jewelersCount = 0;
     int requiredActive = 2;
     std::vector<uint32> availableGems;
     for (const uint32& enchantGem : enchantGemIdCache)
@@ -5031,7 +5103,7 @@ void PlayerbotFactory::ApplyEnchantAndGemsNew(bool /*destroyOld*/)
 
         uint32 requiredLevel = gemTemplate->GetBaseItemLevel();
 
-        if (requiredLevel > bot->getLevel())
+        if (requiredLevel > bot->getLevel() || bot->CanUseItem(gemTemplate) != EQUIP_ERR_OK)
         {
             continue;
         }
@@ -5139,7 +5211,6 @@ void PlayerbotFactory::ApplyEnchantAndGemsNew(bool /*destroyOld*/)
                 continue;
 
             int32 enchantIdChosen = -1;
-            bool jewelersGemChosen;
             float bestGemScore = -1;
             for (uint32& enchantGem : availableGems)
             {
@@ -5147,16 +5218,17 @@ void PlayerbotFactory::ApplyEnchantAndGemsNew(bool /*destroyOld*/)
                 if (!gemTemplate)
                     continue;
 
-                // Limit jewelers (JC) epic gems to 3
-                bool isJewelersGem = gemTemplate->GetItemLimitCategory() == 2;
-                if (isJewelersGem && jewelersCount >= 3)
+                // Use the same unique and category limits as a subsequent
+                // login, or the core will unequip the item and mail it.
+                if (bot->CanEquipUniqueItem(gemTemplate) != EQUIP_ERR_OK)
                     continue;
 
                 const GemPropertiesEntry* gemProperties = sGemPropertiesStore.LookupEntry(gemTemplate->GetGemProperties());
                 if (!gemProperties)
                     continue;
 
-                if ((socketColor & gemProperties->Type) == 0 && gemProperties->Type == 1)  // meta socket
+                constexpr uint32 special = SOCKET_COLOR_META | SOCKET_COLOR_COGWHEEL;
+                if ((socketColor & special) != (gemProperties->Type & special))
                     continue;
 
                 uint32 enchant_id = gemProperties->Enchant_ID;
@@ -5184,7 +5256,6 @@ void PlayerbotFactory::ApplyEnchantAndGemsNew(bool /*destroyOld*/)
                 {
                     enchantIdChosen = enchant_id;
                     bestGemScore = score;
-                    jewelersGemChosen = isJewelersGem;
                 }
             }
             if (enchantIdChosen == -1)
@@ -5193,8 +5264,6 @@ void PlayerbotFactory::ApplyEnchantAndGemsNew(bool /*destroyOld*/)
             item->SetEnchantment(EnchantmentSlot(enchant_slot), enchantIdChosen, 0, 0, bot->GetGUID());
             bot->ApplyEnchantment(item, EnchantmentSlot(enchant_slot), true);
             curCount = GetCurrentGemsCount();
-            if (jewelersGemChosen)
-                ++jewelersCount;
         }
     }
 }
