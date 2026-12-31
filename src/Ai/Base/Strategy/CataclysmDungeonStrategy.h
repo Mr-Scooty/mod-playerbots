@@ -102,6 +102,7 @@ Tactic HallsOfOrigination(PlayerbotAI* ai);
 Tactic LostCityOfTheTolvir(PlayerbotAI* ai);
 Tactic Stonecore(PlayerbotAI* ai);
 Tactic VortexPinnacle(PlayerbotAI* ai);
+Tactic ZulAman(PlayerbotAI* ai);
 
 class EncounterTrigger : public Trigger
 {

@@ -58,6 +58,8 @@ DungeonHandler GetDungeonHandler(Player* bot)
             return bot->GetMap()->IsHeroic() ? ShadowfangKeep : nullptr;
         case 36:
             return bot->GetMap()->IsHeroic() ? Deadmines : nullptr;
+        case 568:
+            return bot->GetMap()->IsHeroic() ? ZulAman : nullptr;
         case 643:
             return bot->GetMap()->IsHeroic() ? ThroneOfTheTides : nullptr;
         case 644:
