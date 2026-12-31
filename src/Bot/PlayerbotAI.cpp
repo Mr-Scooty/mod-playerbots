@@ -1806,6 +1806,7 @@ void PlayerbotAI::ApplyInstanceStrategies(uint32 mapId, bool tellMaster)
         case 33:
         case 36:
         case 568: // Zul'Aman
+        case 859: // Zul'Gurub
         case 643:
             if (!bot->FindMap() || !bot->GetMap()->IsHeroic())
                 break;

@@ -74,6 +74,8 @@ DungeonHandler GetDungeonHandler(Player* bot)
             return Stonecore;
         case 755:
             return LostCityOfTheTolvir;
+        case 859:
+            return bot->GetMap()->IsHeroic() ? ZulGurub : nullptr;
         default:
             return nullptr;
     }
