@@ -38,7 +38,10 @@ bool ReachAreaTriggerAction::Execute(Event event)
         return true;
     }
 
-    if (bot->GetMapId() != at->ContinentID)
+    // The master's entrance packet also reaches recruits on the other side
+    // of the continent. Only nearby bots should try to walk through it.
+    if (bot->GetMapId() != at->ContinentID ||
+        !bot->IsWithinDist3d(at->Pos.X, at->Pos.Y, at->Pos.Z, sPlayerbotAIConfig.reactDistance))
     {
         botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
             "area_trigger_follow_too_far_error", "I won't follow: too far away", {}));
@@ -51,11 +54,11 @@ bool ReachAreaTriggerAction::Execute(Event event)
         /*generatePath*/ true,
         /*speed*/ 0.0f);
 
-    float distance = bot->GetDistance(at->Pos.X, at->Pos.Y, at->Pos.Z);
-    float delay = 1000.0f * distance / bot->GetSpeed(MOVE_RUN) + sPlayerbotAIConfig.reactDelay;
     botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
         "area_trigger_wait_for_me", "Wait for me", {}));
-    botAI->SetNextCheckDelay(delay);
+    // Use the normal movement wait, bounded by AiPlayerbot.MaxWaitForMove.
+    if (float distance = bot->GetDistance(at->Pos.X, at->Pos.Y, at->Pos.Z); distance > 0.0f)
+        WaitForReach(distance);
     context->GetValue<LastMovement&>("last area trigger")->Get().lastAreaTrigger = triggerId;
 
     return true;

@@ -811,6 +811,8 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
     else
     {
         chatCommands.push_back(ChatCommandHolder(filtered, &fromPlayer, type));
+        if (filtered == "summon" && &fromPlayer == master)
+            SetNextCheckDelay(0);
     }
 }
 
@@ -1177,6 +1179,10 @@ void PlayerbotAI::HandleCommand(uint32 type, std::string const text, Player* fro
     else
     {
         chatCommands.push_back(ChatCommandHolder(filtered, fromPlayer, type));
+        // Wake the bot after command filtering. The normal action still checks
+        // summon restrictions and performs the transfer on the bot's update.
+        if (filtered == "summon" && fromPlayer == master)
+            SetNextCheckDelay(0);
     }
 }
 

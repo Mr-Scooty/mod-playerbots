@@ -238,7 +238,16 @@ bool SummonAction::Teleport(Player* summoner, Player* player, bool preserveAuras
                 if (!preserveAuras)
                     player->RemoveAurasWithInterruptFlags(SpellAuraInterruptFlags::LeaveWorld |
                                                           SpellAuraInterruptFlags::LeaveWorld);
-                player->TeleportTo(mapId, x, y, z, 0);
+                if (!player->TeleportTo(mapId, x, y, z, 0))
+                {
+                    botAI->TellError(PlayerbotTextMgr::instance().GetBotTextOrDefault(
+                        "meeting_stone_teleport_failed", "I couldn't teleport to your location", {}));
+                    return false;
+                }
+
+                if (player == bot)
+                    AI_VALUE(LastMovement&, "last area trigger").lastAreaTrigger = 0;
+
                 if (player->GetPet())
                     player->GetPet()->NearTeleportTo(x, y, z, player->GetOrientation());
                 if (player->GetGuardianPet())
