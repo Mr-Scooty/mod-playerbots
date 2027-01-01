@@ -112,17 +112,33 @@ Tactic HandleWellOfEternity(PlayerbotAI* ai);
 Tactic HandleHourOfTwilight(PlayerbotAI* ai);
 bool UseTimeTransit(Player* bot, GameObject* device, uint8 option);
 
+// Keep the same assignment through a jump, the energy drain and the
+// following combat rotation. A new instance or a respawn starts a new pull.
+struct ConclaveRotation
+{
+    enum Platform : uint8 { Entrance, West, North, East, Outside };
+    enum Job : uint8 { Wing, Relief, Anchor };
+
+    Platform home = Entrance;
+    Job job = Wing;
+    ObjectGuid anshal;
+    uint32 instance = 0;
+    bool storm = false;
+};
+
 class EncounterTrigger : public Trigger
 {
 public:
     explicit EncounterTrigger(PlayerbotAI* ai) : Trigger(ai, "cataclysm encounter") {}
     bool IsActive() override;
     Tactic const& GetTactic() const { return _tactic; }
+    ConclaveRotation& GetConclaveRotation() { return _rotation; }
     void WarnOfGroundImpact(ObjectGuid caster, Position const& dest, Milliseconds delay);
     Position const* PendingGroundImpact(ObjectGuid caster) const;
 
 private:
     Tactic _tactic;
+    ConclaveRotation _rotation;
     ObjectGuid _impactCaster;
     Position _impact;
     std::chrono::steady_clock::time_point _impactTime;

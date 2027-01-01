@@ -5,7 +5,9 @@
 
 #include "CataclysmDungeonStrategy.h"
 
+#include "AiObjectContext.h"
 #include "Creature.h"
+#include "CreatureAI.h"
 #include "DBCStores.h"
 #include "Group.h"
 #include "InstanceScript.h"
@@ -25,7 +27,8 @@ namespace CataclysmDungeons
 {
 namespace
 {
-enum Platform : uint8 { Entrance, West, North, East, Outside };
+using Platform = ConclaveRotation::Platform;
+using enum Platform;
 enum InstanceData : uint32 { Conclave = 0, Alakir = 1, Anshal = 2, Nezir = 3, Rohash = 4, JetsClosed = 15 };
 constexpr uint32 CouncilBoss[] = { 0, Anshal, Nezir, Rohash };
 constexpr uint32 JetStream = 84610;
@@ -36,6 +39,11 @@ constexpr uint32 LightningRodActive = 89666;
 constexpr uint32 SoothingBreeze = 46246;
 constexpr uint32 IcePatch = 46186;
 constexpr uint32 RavenousCreeper = 45812;
+constexpr uint32 WindChill = 84645;
+constexpr uint32 Permafrost = 86082;
+constexpr uint32 WindBlast = 86193;
+constexpr uint32 WindBlastChannel = 85480;
+constexpr uint32 WindBlastTrigger = 0;
 
 Position const Platforms[] =
 {
@@ -55,62 +63,198 @@ Platform Island(Player* player)
     return Outside;
 }
 
-// RaidRecruitment sets these roles even though this is not a Dungeon Finder
-// group. Use the fixed roster order so deaths do not reshuffle assignments.
-Platform Assignment(Player* bot, Player* leader, Platform leadIsland)
+// Reserve the player's starting position once. Following their current
+// position would reshuffle the raid every time they take a jet stream.
+void Assign(ConclaveRotation& plan, Player* bot, Player* leader, Platform lead)
 {
     Group* group = bot->GetGroup();
     uint8 role = group->GetLfgRoles(bot->GetGUID());
     uint8 leadRole = group->GetLfgRoles(leader->GetGUID());
-    if (role == lfg::PLAYER_ROLE_TANK)
+    if (role & lfg::PLAYER_ROLE_TANK)
     {
-        if (leadRole == lfg::PLAYER_ROLE_TANK && (leadIsland == North || leadIsland == West))
-            return leadIsland == North ? West : North;
-        return (group->GetMemberFlags(bot->GetGUID()) & MEMBER_FLAG_MAINTANK) ? West : North;
+        plan.job = ConclaveRotation::Relief;
+        if ((leadRole & lfg::PLAYER_ROLE_TANK) && (lead == North || lead == West))
+            plan.home = lead == North ? West : North;
+        else
+            plan.home = (group->GetMemberFlags(bot->GetGUID()) & MEMBER_FLAG_MAINTANK) ? West : North;
+        return;
     }
 
-    uint32 index = 0;
+    // Use the fixed roster order within each priority. A death or a player
+    // in flight must not renumber the remaining squads.
+    std::vector<Player*> members;
+    bool healer = role & lfg::PLAYER_ROLE_HEALER;
+    uint8 job = healer ? lfg::PLAYER_ROLE_HEALER : lfg::PLAYER_ROLE_DAMAGE;
     for (Group::MemberSlot const& slot : group->GetMemberSlots())
-    {
-        if (slot.guid == bot->GetGUID())
-            break;
-        if (slot.roles == role && slot.guid != leader->GetGUID())
-            ++index;
-    }
+        if ((slot.roles & job) && slot.guid != leader->GetGUID())
+            if (Player* member = bot->GetMap()->GetPlayer(slot.guid))
+                members.push_back(member);
 
-    if (role == lfg::PLAYER_ROLE_HEALER)
+    if (healer)
     {
-        // Put one healer on each platform before doubling up.
-        uint32 first = leadRole == role && leadIsland != Outside && leadIsland != Entrance ? uint32(leadIsland) : 0;
-        return Platform(1 + (first + index) % 3);
-    }
-
-    // Give the two melee bosses extra damage to handle the adds and
-    // Nezir's larger health pool. Reserve the player's own place first.
-    constexpr Platform damage[] = { West, North, East, North, West };
-    if (leadRole == role)
-        for (size_t i = 0; i <= index && i < std::size(damage); ++i)
-            if (damage[i] == leadIsland)
+        // Prefer a druid to stay through Hurricane. The first two remaining
+        // healers rotate with the tanks. Extra healers join the storm soak.
+        bool playerHeals = leadRole & lfg::PLAYER_ROLE_HEALER;
+        if (!(playerHeals && lead == East) && !members.empty())
+        {
+            auto anchor = std::find_if(members.begin(), members.end(),
+                [](Player* member) { return member->getClass() == CLASS_DRUID; });
+            if (anchor == members.end())
+                anchor = std::prev(members.end());
+            if (*anchor == bot)
             {
-                ++index;
-                break;
+                plan.home = East;
+                plan.job = ConclaveRotation::Anchor;
+                return;
             }
+            members.erase(anchor);
+        }
+        size_t index = std::find(members.begin(), members.end(), bot) - members.begin();
+        for (Platform island : { West, North })
+        {
+            if (playerHeals && lead == island)
+                continue;
+            if (!index)
+            {
+                plan.home = island;
+                plan.job = ConclaveRotation::Relief;
+                return;
+            }
+            --index;
+        }
+        plan.home = index % 2 ? East : West;
+        return;
+    }
 
-    return damage[index % std::size(damage)];
+    // A spare damage dealer goes west for Nurture. Put casters and hunters
+    // there first and melee on Rohash, who needs no tank.
+    std::stable_partition(members.begin(), members.end(),
+        [](Player* member) { return PlayerbotAI::IsRanged(member, true); });
+    bool playerDps = (leadRole & lfg::PLAYER_ROLE_DAMAGE) && (lead == West || lead == East);
+    size_t west = (members.size() + playerDps + 1) / 2;
+    if (playerDps && lead == West)
+        --west;
+    plan.home = size_t(std::find(members.begin(), members.end(), bot) - members.begin()) < west ? West : East;
 }
 
-Tactic Cross(Player* bot, InstanceScript* raid, Platform from, Platform to)
+Platform Assignment(PlayerbotAI* ai, Player* leader, InstanceScript* raid, bool fighting)
 {
+    auto* trigger = dynamic_cast<EncounterTrigger*>(ai->GetAiObjectContext()->GetTrigger("cataclysm encounter"));
+    if (!trigger)
+        return Outside;
+
+    Player* bot = ai->GetBot();
+    ConclaveRotation& plan = trigger->GetConclaveRotation();
+    ObjectGuid anshal = raid->GetObjectGuid(Anshal);
+    if (!fighting || plan.home == Entrance || plan.anshal != anshal || plan.instance != bot->GetInstanceId())
+    {
+        plan = {};
+        Assign(plan, bot, leader, Island(leader));
+        plan.instance = bot->GetInstanceId();
+        plan.anshal = anshal;
+    }
+
+    if (!fighting)
+        return plan.home;
+
+    Creature* nezir = raid->GetCreature(Nezir);
+    // This core caps wind energy at 90. The bridges close at full energy
+    // and stay closed while it drains. Swap each pair once per cycle.
+    bool storm = nezir && nezir->GetHealth() > 1 &&
+        (raid->GetData(JetsClosed) || nezir->GetPowerPct(POWER_MANA) >= 80.0f);
+    if (storm && !plan.storm && plan.job == ConclaveRotation::Relief)
+        plan.home = plan.home == West ? North : West;
+    plan.storm = storm;
+    return storm && plan.job == ConclaveRotation::Wing ? North : plan.home;
+}
+
+Position OnRing(Position const& center, float angle, float distance)
+{
+    return { center.GetPositionX() + distance * std::cos(angle),
+        center.GetPositionY() + distance * std::sin(angle), Platforms[West].GetPositionZ() };
+}
+
+Tactic PathToPad(Player* bot, Platform from, Position const& pad)
+{
+    // The direct line to the jet can cross a moving tornado. Pass to
+    // either side and re-evaluate its actual position on the next update.
+    if (from == East)
+    {
+        std::vector<Hazard> tornadoes;
+        AddHazards(bot, tornadoes, 46207, 7.0f);
+        if (!ClearApproach(*bot, pad, tornadoes))
+        {
+            float angle = bot->GetAngle(pad);
+            for (float turn : { 0.65f, -0.65f, 1.2f, -1.2f, 1.7f, -1.7f })
+            {
+                Position point = OnRing(*bot, angle + turn, 12.0f);
+                if (point.GetExactDist2d(Platforms[from]) < 50.0f && ClearApproach(*bot, point, tornadoes))
+                    return Tactic::Dodge(point);
+            }
+            if (Tactic avoid = Avoid(bot, tornadoes, &Platforms[from], 50.0f, 4.0f); avoid.response == Response::Move)
+                return avoid;
+        }
+    }
+    return Tactic::Dodge(pad);
+}
+
+// The last ten yards before the jet are outside the platform check.
+// Let the chilled tank leave first. Keep Anshal and any surviving adds
+// on the western tank while the replacement is crossing.
+Tactic CoverSwap(PlayerbotAI* ai, Platform from, Position const& launch, uint32 energy)
+{
+    Player* bot = ai->GetBot();
+    bool const cover = from == West && IsTank(bot) && energy < 82;
+    if (!cover && !(IsHealer(bot) && energy < 87))
+        return {};
+
+    std::vector<Hazard> fields;
+    AddHazards(bot, fields, from == West ? SoothingBreeze : IcePatch, 11.5f);
+    float heading = Platforms[from].GetAngle(launch);
+    for (float offset : { 0.0f, 0.28f, -0.28f, 0.52f, -0.52f })
+    {
+        Position wait = OnRing(Platforms[from], heading + offset, cover ? 47.0f : 61.0f);
+        if (std::any_of(fields.begin(), fields.end(), [&](Hazard const& field)
+            { return wait.GetExactDist2d(field.center) < field.radius; }))
+            continue;
+        if (bot->GetExactDist2d(wait) > 1.5f)
+            return Tactic::Dodge(wait);
+
+        if (cover)
+        {
+            if (Tactic cd = TankCooldown(ai, bot->HealthBelowPct(60)); cd.response != Response::None)
+                return cd;
+        }
+        else if (bot->HealthBelowPct(65))
+        {
+            if (Tactic heal = HealFocusedTarget(ai, bot, true); heal.response != Response::None)
+                return heal;
+        }
+        return Tactic::Hold();
+    }
+    return {};
+}
+
+Tactic Cross(PlayerbotAI* ai, InstanceScript* raid, Platform from, Platform to)
+{
+    Player* bot = ai->GetBot();
     if (raid->GetData(JetsClosed) || bot->HasAura(JetStream))
         return Tactic::Hold();
 
     bool clockwise = (to + 4 - from) % 4 <= 2;
     if (from == East && to == West)
         clockwise = false; // Cross via Nezir.
-    if (AreaTriggerEntry const* pad = sAreaTriggerStore.LookupEntry(Pads[from][clockwise ? 0 : 1]))
-        return { Response::RideWind, { pad->Pos.X, pad->Pos.Y, 199.57f }, {}, 0, true };
+    AreaTriggerEntry const* pad = sAreaTriggerStore.LookupEntry(Pads[from][clockwise ? 0 : 1]);
+    if (!pad)
+        return Tactic::Hold();
 
-    return Tactic::Hold();
+    Position launch(pad->Pos.X, pad->Pos.Y, Platforms[from].GetPositionZ());
+    if ((from == North && to == West) || (from == West && to == North))
+        if (Creature* nezir = raid->GetCreature(Nezir); nezir && nezir->GetPowerPct(POWER_MANA) >= 80.0f)
+            if (Tactic wait = CoverSwap(ai, from, launch, nezir->GetPower(POWER_MANA)); wait.response != Response::None)
+                return wait;
+
+    return PathToPad(bot, from, launch);
 }
 
 // Anshal can still melee a player standing outside the ten-yard field.
@@ -135,12 +279,12 @@ Tactic PullClear(Player* tank, Creature* boss, Platform island, std::vector<Haza
 
         // Prefer running straight out. Turn towards the interior when the
         // direct exit would run onto a launching pad or through a second patch.
-        float const start = field.center.GetAngle(tank);
+        float const start = boss->GetPower(POWER_MANA) >= 54
+            ? field.center.GetAngle(Platforms[island == West ? North : West]) : field.center.GetAngle(tank);
         for (int i = 0; i < 16; ++i)
         {
             float angle = start + (i % 2 ? (i + 1) / 2 : -i / 2) * float(M_PI) / 8.0f;
-            Position point(field.center.GetPositionX() + distance * std::cos(angle),
-                field.center.GetPositionY() + distance * std::sin(angle), Platforms[island].GetPositionZ());
+            Position point = OnRing(field.center, angle, distance);
             if (point.GetExactDist2d(Platforms[island]) > 40.0f ||
                 std::any_of(fields.begin(), fields.end(), [&](Hazard const& other)
                 {
@@ -154,22 +298,111 @@ Tactic PullClear(Player* tank, Creature* boss, Platform island, std::vector<Haza
     return {};
 }
 
+// Stay on the disk even if the target is at the rim. An indirect
+// approach around a patch is preferable to running through its center.
+Tactic Approach(Player* bot, Platform island, Unit* target, float distance, float angle,
+    std::vector<Hazard> const& hazards)
+{
+    Tactic fallback = Tactic::Hold();
+    for (int i = 0; i < 16; ++i)
+    {
+        float offset = (i % 2 ? (i + 1) / 2 : -i / 2) * float(M_PI) / 8.0f;
+        Position point = OnRing(*target, angle + offset, distance);
+        if (point.GetExactDist2d(Platforms[island]) > 40.0f ||
+            std::any_of(hazards.begin(), hazards.end(), [&](Hazard const& h)
+            {
+                return point.GetExactDist2d(h.center) < h.radius;
+            }))
+            continue;
+
+        if (ClearApproach(*bot, point, hazards))
+            return Tactic::Move(point);
+        if (fallback.response == Response::Hold)
+            fallback = Tactic::Move(point);
+    }
+    return fallback;
+}
+
+Tactic AvoidWindBlast(Player* bot, Creature* rohash, std::vector<Hazard> const& hazards)
+{
+    // Wind Blast follows the moving world trigger, not Rohash's victim.
+    // Move off the nearest edge. Run ahead of the clockwise sweep if it
+    // has not reached us yet, so we never cut through the moving wall.
+    Creature* trigger = ObjectAccessor::GetCreature(*rohash, rohash->AI()->GetGUID(WindBlastTrigger));
+    if (!trigger || (!trigger->HasAura(WindBlast) && !trigger->HasAura(WindBlastChannel) && Casting(rohash) != WindBlast))
+        return {};
+
+    float direction = rohash->GetAngle(trigger);
+    float relative = std::remainder(rohash->GetAngle(bot) - direction, 2.0f * float(M_PI));
+    if (relative > 1.0f || relative < -1.5f)
+        return {};
+
+    float side = relative < -0.2f ? -1.0f : 1.0f;
+    for (float offset : { 2.1f, 2.5f, 2.9f })
+    {
+        Position point = OnRing(*rohash, direction + side * offset, 13.0f);
+        if (ClearApproach(*bot, point, hazards))
+            return Tactic::Dodge(point);
+    }
+    return Tactic::Dodge(OnRing(*rohash, direction + side * 2.1f, 13.0f));
+}
+
+// Pick up loose adds before they pile onto a healer. Keep attacking
+// Anshal between taunts and use the tank's area threat on the pack.
+Tactic PickUpCreepers(PlayerbotAI* ai, std::vector<Creature*> const& creepers)
+{
+    Player* tank = ai->GetBot();
+    uint32 nearby = 0;
+    Creature* loose = nullptr;
+    for (Creature* add : creepers)
+    {
+        if (add->GetExactDist2d(tank) < 9.0f)
+            ++nearby;
+        if (Unit* victim = add->GetVictim(); victim && victim != tank && victim->IsPlayer())
+            if (!loose || IsHealer(victim->ToPlayer()))
+                loose = add;
+    }
+    if (Tactic area = HandleSwarm(ai, nearby, loose ? loose->GetVictim()->ToPlayer() : nullptr);
+        area.response != Response::None)
+        return area;
+    if (loose)
+        return CastAvailable(ai, loose, { 355, 6795, 62124, 56222, 49576 });
+    return {};
+}
+
+Tactic BurnCreepers(PlayerbotAI* ai, Creature* target, std::vector<Creature*> const& creepers)
+{
+    Player* bot = ai->GetBot();
+    if (bot->GetVictim() != target || std::count_if(creepers.begin(), creepers.end(),
+        [target](Creature* add) { return add->GetExactDist2d(target) < 8.0f; }) < 2)
+        return {};
+
+    if (bot->getClass() == CLASS_MAGE && bot->GetDistance(target) < 35.0f)
+        for (uint32 spell : { 11113, 10 }) // Blast Wave, Blizzard
+            if (bot->HasSpell(spell) && ai->CanCastSpell(spell, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()))
+                return { Response::Cast, target->GetPosition(), {}, spell };
+
+    return CastAvailable(ai, target, { 2643, 421 }); // Multi-Shot, Chain Lightning
+}
+
 Tactic Council(PlayerbotAI* ai, Player* leader, InstanceScript* raid)
 {
     Player* bot = ai->GetBot();
     Platform current = Island(bot);
     Platform lead = Island(leader);
     bool fighting = raid->GetBossState(Conclave) == IN_PROGRESS;
-    if (current == Outside || lead == Outside || lead == Entrance)
-        return !fighting && current == Entrance && lead == Entrance ? Tactic{} : Tactic::Hold();
-
-    Platform assigned = Assignment(bot, leader, lead);
-    Creature* boss = raid->GetCreature(CouncilBoss[assigned]);
-    if (!boss || !boss->IsAlive())
+    if (!fighting && lead == Entrance && current == Entrance)
+        return {};
+    if (current == Outside || (!fighting && (lead == Outside || lead == Entrance)))
         return Tactic::Hold();
 
+    Platform assigned = Assignment(ai, leader, raid, fighting);
+    if (assigned == Outside)
+        return Tactic::Hold();
+
+    Creature* boss = raid->GetCreature(CouncilBoss[assigned]);
     // Once a boss is gathering strength, help finish a surviving platform.
-    if (fighting && boss->GetHealth() == 1)
+    if (fighting && boss && boss->GetHealth() == 1)
         for (Platform other : { North, West, East })
             if (Creature* member = raid->GetCreature(CouncilBoss[other]))
                 if (member->IsAlive() && member->GetHealth() > 1)
@@ -180,9 +413,16 @@ Tactic Council(PlayerbotAI* ai, Player* leader, InstanceScript* raid)
                 }
 
     if (current != assigned)
-        return Cross(bot, raid, current, assigned);
-    if (!fighting || boss->GetHealth() <= 1)
+        return Cross(ai, raid, current, assigned);
+    if (!boss || !boss->IsAlive() || boss->GetHealth() <= 1)
         return Tactic::Hold();
+
+    // Cancel a stale approach to a target on another island, including
+    // one that was already running when the encounter took over.
+    float x, y, z;
+    if (bot->GetMotionMaster()->GetDestination(x, y, z) &&
+        (Platforms[current].GetExactDist2d(x, y) > 80.0f || std::abs(z - Platforms[current].GetPositionZ()) > 4.0f))
+        return { Response::Stop, {}, {} };
 
     std::vector<Hazard> hazards;
     if (current == West || current == North)
@@ -206,26 +446,168 @@ Tactic Council(PlayerbotAI* ai, Player* leader, InstanceScript* raid)
     else
         AddHazards(bot, hazards, 46207, 6.0f);  // Tornado
 
-    if (Tactic avoid = Avoid(bot, hazards, &Platforms[current], 57.0f, 4.0f); avoid.response != Response::None)
-        return avoid;
-
-    if (bot->GetExactDist2d(Platforms[current]) > 41.0f)
+    std::vector<Creature*> creepers;
+    if (current == West && fighting)
     {
-        Position point = Platforms[current];
-        float angle = point.GetAngle(bot);
-        point.m_positionX += 22.0f * std::cos(angle);
-        point.m_positionY += 22.0f * std::sin(angle);
-        return Tactic::Move(point);
+        bot->GetCreatureListWithEntryInGrid(creepers, RavenousCreeper, 100.0f);
+        std::erase_if(creepers, [bot](Creature* add)
+        {
+            return !add->IsAlive() || !add->IsInCombat() || !bot->IsValidAttackTarget(add) ||
+                add->GetExactDist2d(Platforms[West]) > 65.0f;
+        });
+        // Fleeing an add that is chasing us indefinitely prevents any cast
+        // from completing. Only break casts for the actual spore pulses.
+        for (Creature* add : creepers)
+            if (add->HasAura(86281) || Casting(add) == 86281)
+                hazards.push_back({ add->GetPosition(), 11.5f });
     }
 
-    if (IsHealer(bot))
+    if (std::any_of(hazards.begin(), hazards.end(), [&](Hazard const& h)
+        {
+            return bot->GetExactDist2d(h.center) < h.radius;
+        }))
+        if (Tactic escape = Avoid(bot, hazards, &Platforms[current], 48.0f, 4.0f); escape.response == Response::Move)
+            return escape;
+
+    if (!fighting)
+    {
+        if (bot->GetExactDist2d(Platforms[current]) > 35.0f)
+            return Tactic::Move(OnRing(Platforms[current], Platforms[current].GetAngle(bot), 22.0f));
         return Tactic::Hold();
+    }
 
-    if (current == West && !IsTank(bot) && PlayerbotAI::IsRanged(bot, true))
-        if (Creature* creeper = FindEnemy(bot, RavenousCreeper, 50.0f))
-            return Tactic::Focus(creeper);
+    bool const tank = IsTank(bot);
+    bool const healer = IsHealer(bot);
+    bool const ranged = !tank && (healer || PlayerbotAI::IsRanged(bot, true));
+    if (current == East)
+        if (Tactic dodge = AvoidWindBlast(bot, boss, hazards); dodge.response != Response::None)
+            return dodge;
 
-    return Tactic::Focus(boss);
+    Unit* victim = boss->GetVictim();
+    bool const storm = current == North && raid->GetData(JetsClosed);
+    // Jet Stream excludes a passenger from platform occupancy for eight
+    // seconds, including after landing. Move the tanks into position before
+    // 72 energy so their healers can cover that gap and still cross in time.
+    if (tank && current != East && !raid->GetData(JetsClosed))
+        if (Creature* nezir = raid->GetCreature(Nezir); nezir && nezir->GetHealth() > 1 &&
+            nezir->GetPower(POWER_MANA) >= 60 && nezir->GetPowerPct(POWER_MANA) < 80.0f)
+        {
+            float heading = Platforms[current].GetAngle(Platforms[current == West ? North : West]);
+            for (float offset : { 0.0f, 0.42f, -0.42f, 0.7f, -0.7f })
+            {
+                Position ready = OnRing(Platforms[current], heading + offset, 38.0f);
+                if (!ClearApproach(*bot, ready, hazards))
+                    continue;
+                if (bot->GetExactDist2d(ready) > 2.0f)
+                    return Tactic::Move(ready);
+                break;
+            }
+        }
+
+    if (!creepers.empty() && tank && victim == bot)
+    {
+        if (Tactic pickup = PickUpCreepers(ai, creepers); pickup.response != Response::None)
+            return pickup;
+
+        // Get loose adds back in range of Thunder Clap / Swipe even
+        // when the healer had to leave a field in the other direction.
+        for (Creature* add : creepers)
+            if (Unit* ally = add->GetVictim(); ally && ally->IsPlayer() && IsHealer(ally->ToPlayer()) &&
+                add->GetExactDist2d(bot) > 8.0f && ClearApproach(*bot, *add, hazards))
+                return Approach(bot, current, add, 4.0f, add->GetAngle(bot), hazards);
+    }
+
+    if (current == North && !tank && victim && victim != bot && !storm)
+    {
+        float front = boss->GetAngle(victim);
+        float relative = std::remainder(boss->GetAngle(bot) - front, 2.0f * float(M_PI));
+        if (std::abs(relative) < 0.75f)
+        {
+            Tactic side = Approach(bot, current, boss, ranged ? 22.0f : 13.0f, front + (relative < 0 ? -1.6f : 1.6f), hazards);
+            if (side.response == Response::Move)
+                return Tactic::Dodge(side.point);
+        }
+    }
+
+    if (storm)
+    {
+        if (bot->GetExactDist2d(boss) > 32.0f)
+            return Approach(bot, current, boss, ranged ? 22.0f : 13.0f, boss->GetAngle(bot), hazards);
+        if (Tactic haste = PartyHaste(ai); haste.response != Response::None)
+            return haste;
+        if (!healer && !tank)
+            if (Tactic burst = BurstDamage(ai, boss); burst.response != Response::None)
+                return burst;
+    }
+
+    if (current == North && tank && victim == bot)
+        if (Aura* chill = EncounterAura(bot, WindChill); chill && chill->GetStackAmount() >= 4)
+            if (Tactic cooldown = TankCooldown(ai, bot->HealthBelowPct(55) || Casting(boss) == Permafrost);
+                cooldown.response != Response::None)
+                return cooldown;
+
+    if (current == East && ranged && !boss->HasAura(WindBlastChannel) && Casting(boss) != WindBlast &&
+        (bot->GetExactDist2d(boss) > 39.0f || bot->GetExactDist2d(boss) < 27.0f))
+        return Approach(bot, current, boss, 32.0f, boss->GetAngle(Platforms[North]), hazards);
+
+    // Give ranged players room for Nurture. Stacking on the tank puts
+    // everyone in the same Breeze and inside the hunter's minimum range.
+    if (current == West && ranged && creepers.empty() && bot->GetExactDist2d(boss) < 19.0f)
+        return Approach(bot, current, boss, 27.0f, boss->GetAngle(bot), hazards);
+
+    if (healer)
+    {
+        // A tank can cover almost half the platform to escape Breeze.
+        // Stay in healing range even while the raid leader is on another island.
+        if (!creepers.empty() && !bot->getAttackers().empty())
+            if (Tactic fade = CastAvailable(ai, bot, { 586 }); fade.response != Response::None)
+                return fade;
+        if (bot->HealthBelowPct(55))
+            if (Tactic save = HealFocusedTarget(ai, bot, true); save.response != Response::None)
+                return save;
+        if (victim && victim->IsPlayer() && victim != bot && victim->GetExactDist2d(Platforms[current]) < 65.0f)
+        {
+            if (bot->GetExactDist2d(victim) > 35.0f)
+                return Approach(bot, current, victim, 22.0f, victim->GetAngle(bot), hazards);
+            if (victim->HealthBelowPct(75) && bot->HealthAbovePct(45))
+                if (Tactic heal = HealFocusedTarget(ai, victim->ToPlayer(), current == North); heal.response != Response::None)
+                    return heal;
+        }
+        if (bot->GetExactDist2d(Platforms[current]) > 41.0f)
+            return Approach(bot, current, boss, 22.0f, boss->GetAngle(bot), hazards);
+        return Tactic::Hold();
+    }
+
+    Creature* target = boss;
+    if (ranged && !creepers.empty())
+    {
+        // Burn one add down together instead of splitting damage over five.
+        target = *std::min_element(creepers.begin(), creepers.end(), [](Creature* left, Creature* right)
+        {
+            return left->GetHealth() != right->GetHealth() ? left->GetHealth() < right->GetHealth() :
+                left->GetGUID() < right->GetGUID();
+        });
+    }
+
+    if (ranged)
+    {
+        if (bot->GetExactDist2d(target) > 29.0f + target->GetCombatReach() ||
+            (bot->getClass() == CLASS_HUNTER && bot->IsWithinMeleeRange(target)))
+            return Approach(bot, current, target, 24.0f, target->GetAngle(bot), hazards);
+        if (target != boss)
+            if (Tactic area = BurnCreepers(ai, target, creepers); area.response != Response::None)
+                return area;
+    }
+    else if (!bot->IsWithinMeleeRange(target))
+    {
+        // Never run back into a patch while waiting for a chasing boss.
+        if (victim == bot && target->GetExactDist2d(Platforms[current]) <= 40.0f &&
+            !ClearApproach(*bot, *target, hazards))
+            return Tactic::Hold();
+        return Approach(bot, current, target, bot->GetMeleeRange(target) - 2.0f, target->GetAngle(bot), hazards);
+    }
+
+    return Tactic::Focus(target);
 }
 
 Tactic InFlight(Player* bot, Player* leader, Creature* boss)
@@ -310,7 +692,17 @@ Tactic HandleFourWinds(PlayerbotAI* ai)
         return Tactic::Hold();
 
     if (raid->GetBossState(Conclave) != DONE)
-        return Council(ai, leader, raid);
+    {
+        Tactic tactic = Council(ai, leader, raid);
+        // These platforms are flat. Pathfinding can select terrain below
+        // them, so use the same direct movement as the pad approach.
+        if (tactic.response == Response::Move)
+        {
+            tactic.response = Response::RideWind;
+            tactic.point.m_positionZ = Platforms[West].GetPositionZ();
+        }
+        return tactic;
+    }
 
     return FinalPlatform(bot, leader, raid);
 }
@@ -326,7 +718,7 @@ bool RideWind(PlayerbotAI* ai, Position const& destination)
     if (!flying)
     {
         Platform current = Island(bot);
-        if (current == Outside || bot->HasAura(JetStream))
+        if (current == Outside || (bot->HasAura(JetStream) && destination.GetExactDist2d(Platforms[current]) > 60.0f))
             return false;
         for (uint32 id : Pads[current])
             if (AreaTriggerEntry const* pad = sAreaTriggerStore.LookupEntry(id))

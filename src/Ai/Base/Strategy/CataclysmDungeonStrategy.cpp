@@ -375,6 +375,15 @@ public:
                     return 0.0f;
 
         std::string const name = action->getName();
+        // The Conclave controls approaches on the three separate platforms.
+        // Formation, follow and gap closers can take a bot back into a field
+        // or try to path across the void to the leader's target.
+        bool const conclave = bot->GetMapId() == 754 && tactic.response != Response::None &&
+            bot->GetInstanceScript() && bot->GetInstanceScript()->GetBossState(0) != DONE;
+        if (conclave && (name == "bloodlust" || name == "heroism" || name == "time warp" ||
+            (dynamic_cast<AttackAction*>(action) && name != "melee")))
+            return 0.0f;
+
         if ((name == "flame orb" || name == "frostfire orb") && !CanLaunchOrb(bot, AI_VALUE(Unit*, "current target")))
             return 0.0f;
 
@@ -393,7 +402,7 @@ public:
         if (escaping && (name == "set facing" || dynamic_cast<CastSpellAction*>(action)))
             return 0.0f;
 
-        if (escaping || tactic.response == Response::Hold)
+        if (escaping || conclave || tactic.response == Response::Hold)
             if ((dynamic_cast<MovementAction*>(action) && !dynamic_cast<AttackAction*>(action)) ||
                 name == "charge" || name == "intercept" || name == "feral charge - cat" || name == "shadowstep" ||
                 name == "blink" || name == "disengage" || name == "heroic leap")

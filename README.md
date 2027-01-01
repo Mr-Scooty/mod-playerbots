@@ -79,6 +79,16 @@ Choose the role **you** will play. The group marks the main tank and sets raid d
 
 Tier limits equipment and leaves the choice of raid to you. The command rebuilds the selected addclass bots' talents and equipped items for this run. Existing instance lockouts still apply. The server needs enough available same-faction addclass characters and `AiPlayerbot.MaxAddedBots` of at least 9 or 24. Regular players need `AiPlayerbot.AddClassCommand` enabled and `AiPlayerbot.AutoInitOnly` disabled. Queue-only mode is supported.
 
+### Conclave of Wind on normal difficulty
+
+Use `.playerbots raid t11 n dps 10` or choose your own role and size. Summon at the entrance, take a jet stream to your starting platform and wait for the bots to split up before pulling. Your starting platform and raid role determine which spot the bots leave for you.
+
+* **DPS** start west with Anshal and the Creepers or east with Rohash. Join Nezir in the north at 72 of 90 energy and return when the jet streams reopen after Sleet Storm.
+* **Tanks** start west or north. At 72 energy, trade platforms with the other tank and stay there until the next swap. On Anshal, pull the boss and his adds clear of Soothing Breeze.
+* **Healers** on west and north cover the outgoing tank, then cross before the streams close. A healer starting east stays with Rohash through Hurricane.
+
+Bots use the jet streams themselves. Keep the `stay` strategy off for this encounter.
+
 ## Installation
 
 Supported platforms are Ubuntu, Windows, and macOS. Other Linux distributions may work, but may not receive support.
