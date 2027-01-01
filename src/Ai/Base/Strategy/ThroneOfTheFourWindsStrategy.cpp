@@ -37,8 +37,11 @@ constexpr uint32 EyeOfTheStorm = 82724;
 constexpr uint32 LightningRod = 89668;
 constexpr uint32 LightningRodActive = 89666;
 constexpr uint32 SoothingBreeze = 46246;
+constexpr float PatchClearance = 11.5f; // Ten-yard field plus room for a player.
 constexpr uint32 IcePatch = 46186;
 constexpr uint32 RavenousCreeper = 45812;
+constexpr uint32 Zephyr = 84651;
+constexpr uint32 ToxicSpores = 86281;
 constexpr uint32 WindChill = 84645;
 constexpr uint32 Permafrost = 86082;
 constexpr uint32 WindBlast = 86193;
@@ -201,17 +204,31 @@ Tactic PathToPad(Player* bot, Platform from, Position const& pad)
 // The last ten yards before the jet are outside the platform check.
 // Let the chilled tank leave first. Keep Anshal and any surviving adds
 // on the western tank while the replacement is crossing.
-Tactic CoverSwap(PlayerbotAI* ai, Platform from, Position const& launch, uint32 energy)
+Tactic CoverSwap(PlayerbotAI* ai, Platform from, Position const& launch, Creature* nezir)
 {
     Player* bot = ai->GetBot();
+    uint32 energy = nezir->GetPower(POWER_MANA);
     bool const cover = from == West && IsTank(bot) && energy < 82;
     if (!cover && !(IsHealer(bot) && energy < 87))
         return {};
 
+    // Detours and Ice Patch slows reduce the time we can safely wait.
+    float seconds = float(nezir->GetMaxPower(POWER_MANA) - energy);
+    if (bot->GetExactDist2d(launch) >= (seconds - 1.0f) * bot->GetSpeed(MOVE_RUN))
+        return {};
+
+    if (cover && bot->HealthBelowPct(50))
+        if (Tactic cd = TankCooldown(ai, true); cd.response != Response::None)
+            return cd;
+
+    float clearance = PatchClearance;
+    if (cover)
+        if (Creature* anshal = nezir->GetInstanceScript()->GetCreature(Anshal))
+            clearance += anshal->GetMeleeRange(bot) + 2.0f;
     std::vector<Hazard> fields;
-    AddHazards(bot, fields, from == West ? SoothingBreeze : IcePatch, 11.5f);
+    AddHazards(bot, fields, from == West ? SoothingBreeze : IcePatch, clearance);
     float heading = Platforms[from].GetAngle(launch);
-    for (float offset : { 0.0f, 0.28f, -0.28f, 0.52f, -0.52f })
+    for (float offset : { 0.0f, 0.28f, -0.28f, 0.52f, -0.52f, 0.75f, -0.75f })
     {
         Position wait = OnRing(Platforms[from], heading + offset, cover ? 47.0f : 61.0f);
         if (std::any_of(fields.begin(), fields.end(), [&](Hazard const& field)
@@ -251,7 +268,7 @@ Tactic Cross(PlayerbotAI* ai, InstanceScript* raid, Platform from, Platform to)
     Position launch(pad->Pos.X, pad->Pos.Y, Platforms[from].GetPositionZ());
     if ((from == North && to == West) || (from == West && to == North))
         if (Creature* nezir = raid->GetCreature(Nezir); nezir && nezir->GetPowerPct(POWER_MANA) >= 80.0f)
-            if (Tactic wait = CoverSwap(ai, from, launch, nezir->GetPower(POWER_MANA)); wait.response != Response::None)
+            if (Tactic wait = CoverSwap(ai, from, launch, nezir); wait.response != Response::None)
                 return wait;
 
     return PathToPad(bot, from, launch);
@@ -279,8 +296,10 @@ Tactic PullClear(Player* tank, Creature* boss, Platform island, std::vector<Haza
 
         // Prefer running straight out. Turn towards the interior when the
         // direct exit would run onto a launching pad or through a second patch.
-        float const start = boss->GetPower(POWER_MANA) >= 54
-            ? field.center.GetAngle(Platforms[island == West ? North : West]) : field.center.GetAngle(tank);
+        // Never turn Anshal back through Breeze to reach a pad. Nezir's
+        // tank has to cross first, so exit late ice patches toward the jet.
+        float const start = island == North && boss->GetPower(POWER_MANA) >= 54
+            ? field.center.GetAngle(Platforms[West]) : field.center.GetAngle(tank);
         for (int i = 0; i < 16; ++i)
         {
             float angle = start + (i % 2 ? (i + 1) / 2 : -i / 2) * float(M_PI) / 8.0f;
@@ -377,12 +396,80 @@ Tactic BurnCreepers(PlayerbotAI* ai, Creature* target, std::vector<Creature*> co
         [target](Creature* add) { return add->GetExactDist2d(target) < 8.0f; }) < 2)
         return {};
 
-    if (bot->getClass() == CLASS_MAGE && bot->GetDistance(target) < 35.0f)
-        for (uint32 spell : { 11113, 10 }) // Blast Wave, Blizzard
+    if ((bot->getClass() == CLASS_MAGE || bot->getClass() == CLASS_WARLOCK) && bot->GetDistance(target) < 35.0f)
+        for (uint32 spell : { 11113, 30283, 10, 5740 }) // Blast Wave, Shadowfury, Blizzard, Rain of Fire
             if (bot->HasSpell(spell) && ai->CanCastSpell(spell, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()))
                 return { Response::Cast, target->GetPosition(), {}, spell };
 
     return CastAvailable(ai, target, { 2643, 421 }); // Multi-Shot, Chain Lightning
+}
+
+Tactic HealPlatform(PlayerbotAI* ai, InstanceScript* raid, Platform current, Creature* boss, bool addsAlive,
+    std::vector<Hazard> const& hazards)
+{
+    Player* bot = ai->GetBot();
+    // A tank can cover almost half the platform to escape Breeze.
+    // Stay in healing range even while the raid leader is on another island.
+    if (addsAlive && !bot->getAttackers().empty())
+        if (Tactic fade = CastAvailable(ai, bot, { 586 }); fade.response != Response::None)
+            return fade;
+    if (bot->HealthBelowPct(55))
+        if (Tactic save = HealFocusedTarget(ai, bot, true); save.response != Response::None)
+            return save;
+
+    Unit* victim = boss->GetVictim();
+    if (current == West && raid->GetData(JetsClosed))
+        for (Group::MemberSlot const& member : bot->GetGroup()->GetMemberSlots())
+            if (member.roles & lfg::PLAYER_ROLE_TANK)
+                if (Player* tankOnDuty = bot->GetMap()->GetPlayer(member.guid);
+                    tankOnDuty && tankOnDuty->IsAlive() && Island(tankOnDuty) == West)
+                {
+                    victim = tankOnDuty;
+                    break;
+                }
+    // Top up the returning squad between storms. A more injured player
+    // across the gap must not monopolize the healer's target selection.
+    Player* patient = nullptr;
+    if (victim && victim->IsPlayer() && victim->IsAlive() && victim != bot &&
+        victim->GetExactDist2d(Platforms[current]) < 65.0f)
+    {
+        if (bot->GetExactDist2d(victim) > 35.0f)
+            return Approach(bot, current, victim, 22.0f, victim->GetAngle(bot), hazards);
+        if (victim->HealthBelowPct(75) && bot->HealthAbovePct(45))
+            patient = victim->ToPlayer();
+    }
+    if (!patient || patient->HealthAbovePct(55))
+        for (Group::MemberSlot const& member : bot->GetGroup()->GetMemberSlots())
+            if (Player* ally = bot->GetMap()->GetPlayer(member.guid); ally && ally->IsAlive() &&
+                !ally->GetVehicle() && bot->IsWithinDistInMap(ally, 37.0f) && ally->HealthBelowPct(70) &&
+                (!patient || ally->GetHealthPct() < patient->GetHealthPct()))
+                patient = ally;
+
+    // A shaman changes tanks during the swap. Earth Shield must follow
+    // the local tank, and repeated Greater Healing Waves on light damage
+    // exhaust the healer before the next Nurture.
+    if (bot->getClass() == CLASS_SHAMAN && (!patient || patient->HealthAbovePct(45)))
+    {
+        if (!bot->HasAura(52127))
+            if (Tactic water = CastAvailable(ai, bot, { 52127 }); water.response != Response::None)
+                return water;
+        if (victim && victim->IsPlayer() && IsTank(victim->ToPlayer()) && !victim->HasAura(974, bot->GetGUID()))
+            if (Tactic shield = CastAvailable(ai, victim, { 974 }); shield.response != Response::None)
+                return shield;
+        if (bot->GetPowerPct(POWER_MANA) < 65.0f)
+            if (Tactic tide = CastAvailable(ai, bot, { 16190 }); tide.response != Response::None)
+                return tide;
+        if (patient)
+            if (Tactic wave = CastAvailable(ai, patient, { 61295, 331 }); wave.response != Response::None)
+                return wave;
+    }
+
+    if (patient)
+        if (Tactic heal = HealFocusedTarget(ai, patient, current == North || addsAlive); heal.response != Response::None)
+            return heal;
+    if (bot->GetExactDist2d(Platforms[current]) > 41.0f)
+        return Approach(bot, current, boss, 22.0f, boss->GetAngle(bot), hazards);
+    return Tactic::Hold();
 }
 
 Tactic Council(PlayerbotAI* ai, Player* leader, InstanceScript* raid)
@@ -432,7 +519,7 @@ Tactic Council(PlayerbotAI* ai, Player* leader, InstanceScript* raid)
         bot->GetCreatureListWithEntryInGrid(fields, current == West ? SoothingBreeze : IcePatch, 125.0f);
         for (Creature* field : fields)
             if (field->IsAlive() && field->GetExactDist2d(Platforms[current]) < 65.0f)
-                hazards.push_back({ field->GetPosition(), 11.5f });
+                hazards.push_back({ field->GetPosition(), PatchClearance });
 
         if (IsTank(bot))
         {
@@ -458,7 +545,7 @@ Tactic Council(PlayerbotAI* ai, Player* leader, InstanceScript* raid)
         // Fleeing an add that is chasing us indefinitely prevents any cast
         // from completing. Only break casts for the actual spore pulses.
         for (Creature* add : creepers)
-            if (add->HasAura(86281) || Casting(add) == 86281)
+            if (add->HasAura(ToxicSpores) || Casting(add) == ToxicSpores)
                 hazards.push_back({ add->GetPosition(), 11.5f });
     }
 
@@ -485,6 +572,10 @@ Tactic Council(PlayerbotAI* ai, Player* leader, InstanceScript* raid)
 
     Unit* victim = boss->GetVictim();
     bool const storm = current == North && raid->GetData(JetsClosed);
+    if (tank && !creepers.empty() && bot->HealthBelowPct(45))
+        if (Tactic cd = TankCooldown(ai, true); cd.response != Response::None)
+            return cd;
+
     // Jet Stream excludes a passenger from platform occupancy for eight
     // seconds, including after landing. Move the tanks into position before
     // 72 energy so their healers can cover that gap and still cross in time.
@@ -504,7 +595,14 @@ Tactic Council(PlayerbotAI* ai, Player* leader, InstanceScript* raid)
             }
         }
 
-    if (!creepers.empty() && tank && victim == bot)
+    // Zephyr empowers every surviving Creeper. Anshal stops attacking
+    // during the channel, but the replacement tank is still taking hits.
+    if (tank && current == West)
+        if (Aura* zephyr = EncounterAura(boss, Zephyr); zephyr && zephyr->GetStackAmount() >= 8)
+            if (Tactic cd = TankCooldown(ai, true); cd.response != Response::None)
+                return cd;
+
+    if (!creepers.empty() && tank && (victim == bot || raid->GetData(JetsClosed)))
     {
         if (Tactic pickup = PickUpCreepers(ai, creepers); pickup.response != Response::None)
             return pickup;
@@ -556,27 +654,7 @@ Tactic Council(PlayerbotAI* ai, Player* leader, InstanceScript* raid)
         return Approach(bot, current, boss, 27.0f, boss->GetAngle(bot), hazards);
 
     if (healer)
-    {
-        // A tank can cover almost half the platform to escape Breeze.
-        // Stay in healing range even while the raid leader is on another island.
-        if (!creepers.empty() && !bot->getAttackers().empty())
-            if (Tactic fade = CastAvailable(ai, bot, { 586 }); fade.response != Response::None)
-                return fade;
-        if (bot->HealthBelowPct(55))
-            if (Tactic save = HealFocusedTarget(ai, bot, true); save.response != Response::None)
-                return save;
-        if (victim && victim->IsPlayer() && victim != bot && victim->GetExactDist2d(Platforms[current]) < 65.0f)
-        {
-            if (bot->GetExactDist2d(victim) > 35.0f)
-                return Approach(bot, current, victim, 22.0f, victim->GetAngle(bot), hazards);
-            if (victim->HealthBelowPct(75) && bot->HealthAbovePct(45))
-                if (Tactic heal = HealFocusedTarget(ai, victim->ToPlayer(), current == North); heal.response != Response::None)
-                    return heal;
-        }
-        if (bot->GetExactDist2d(Platforms[current]) > 41.0f)
-            return Approach(bot, current, boss, 22.0f, boss->GetAngle(bot), hazards);
-        return Tactic::Hold();
-    }
+        return HealPlatform(ai, raid, current, boss, !creepers.empty(), hazards);
 
     Creature* target = boss;
     if (ranged && !creepers.empty())
@@ -591,6 +669,9 @@ Tactic Council(PlayerbotAI* ai, Player* leader, InstanceScript* raid)
 
     if (ranged)
     {
+        if (target != boss && bot->getClass() == CLASS_HUNTER && bot->GetExactDist2d(target) < 10.0f)
+            if (Tactic ice = CastAvailable(ai, bot, { 13809 }); ice.response != Response::None)
+                return ice;
         if (bot->GetExactDist2d(target) > 29.0f + target->GetCombatReach() ||
             (bot->getClass() == CLASS_HUNTER && bot->IsWithinMeleeRange(target)))
             return Approach(bot, current, target, 24.0f, target->GetAngle(bot), hazards);
