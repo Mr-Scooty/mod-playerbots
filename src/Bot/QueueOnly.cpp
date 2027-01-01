@@ -11,6 +11,7 @@
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
 #include "BattlegroundQueue.h"
+#include "AiFactory.h"
 #include "CharacterCache.h"
 #include "DBCStores.h"
 #include "Group.h"
@@ -20,6 +21,7 @@
 #include "LFGMgr.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
+#include "PlayerbotFactory.h"
 #include "Playerbots.h"
 #include "RandomPlayerbotFactory.h"
 #include "World.h"
@@ -38,7 +40,7 @@ bool QueueOnly::ReturnToDungeon(Player* bot, Player* requester)
         return false;
 
     lfg::LFGDungeonData const* dungeon = sLFGMgr->GetLFGDungeon(sLFGMgr->GetDungeon(group->GetGUID()));
-    if (!dungeon || dungeon->IsRaid())
+    if (!dungeon || (dungeon->IsRaid() && !dungeon->IsRaidFinder()))
         return false;
 
     // A bot can already have been revived outside. In either case require
@@ -47,7 +49,15 @@ bool QueueOnly::ReturnToDungeon(Player* bot, Player* requester)
                             bot->GetCorpseLocation().GetMapId() != dungeon->map))
         return false;
 
-    InstanceSave* save = bot->GetInstanceSave(dungeon->map, false);
+    // Raid Finder binds the group. A personal raid save can belong to a regular run.
+    InstanceSave* save = nullptr;
+    if (dungeon->IsRaidFinder())
+    {
+        if (InstanceGroupBind const* bind = group->GetBoundInstance(dungeon->difficulty, dungeon->map))
+            save = bind->save;
+    }
+    else
+        save = bot->GetInstanceSave(dungeon->map, false);
     if (!save)
         return false;
 
@@ -60,7 +70,7 @@ bool QueueOnly::ReturnToDungeon(Player* bot, Player* requester)
             member->GetInstanceId() != save->GetInstanceId())
             continue;
 
-        if (!member->GetMap()->IsNonRaidDungeon() || !member->GetMap()->GetCorpseByPlayer(bot->GetGUID()))
+        if ((!dungeon->IsRaidFinder() && !member->GetMap()->IsNonRaidDungeon()) || !member->GetMap()->GetCorpseByPlayer(bot->GetGUID()))
             return false;
 
         if (bot->IsBeingTeleported())
@@ -76,6 +86,8 @@ namespace
 using namespace lfg;
 
 constexpr uint32 RandomCataclysmHeroic = 301;
+constexpr uint32 SiegeOfWyrmrestTemple = 416;
+constexpr uint32 FallOfDeathwing = 417;
 
 Player* FirstHumanMember(Group* group)
 {
@@ -115,6 +127,11 @@ struct DungeonRequest
     LfgRolesMap roles;
     uint32 randomDungeon;
 
+    bool Full() const
+    {
+        return roles.size() >= sLFGMgr->GetLFGDungeon(*dungeons.begin())->GetMaxGroupSize();
+    }
+
     bool Fits(ObjectGuid guid, uint8 role) const
     {
         LfgRolesMap party = roles;
@@ -124,7 +141,7 @@ struct DungeonRequest
 
     bool CanUse(CharacterCacheEntry const& bot, uint8 botLevel) const
     {
-        if (roles.size() >= 5 || Player::TeamForRace(bot.Race) != team)
+        if (Full() || Player::TeamForRace(bot.Race) != team)
             return false;
 
         bool inRange = std::any_of(dungeons.begin(), dungeons.end(), [botLevel](uint32 id)
@@ -143,7 +160,7 @@ struct DungeonRequest
 
     bool Assign(Player* bot, bool queued)
     {
-        if (roles.size() >= 5 || team != bot->GetTeam())
+        if (Full() || team != bot->GetTeam())
             return false;
 
         ObjectGuid guid = bot->GetGUID();
@@ -240,7 +257,7 @@ void CollectRequests(Player* player, std::vector<DungeonRequest>& dungeons, PvpQ
             LfgDungeonSet choices;
             for (uint32 id : queue->dungeons)
                 if (auto const* dungeon = sLFGMgr->GetLFGDungeon(id))
-                    if (!dungeon->IsRaid() && dungeon->GetMaxGroupSize() == 5)
+                    if (dungeon->IsRaidFinder() || (!dungeon->IsRaid() && dungeon->GetMaxGroupSize() == 5))
                         choices.insert(id);
             if (!choices.empty())
             {
@@ -504,7 +521,17 @@ void RandomPlayerbotMgr::UpdateQueueBots(uint32 limit)
         if (auto it = queueLevels.find(guid); it != queueLevels.end())
         {
             if (it->second)
+            {
                 InitializeBot(bot, it->second);
+                // Only equip newly generated characters. Established bots keep their
+                // gear and every applicant still passes the core's item level check.
+                if (bot->getLevel() == 85 && std::any_of(dungeons.begin(), dungeons.end(), [bot](DungeonRequest const& request)
+                    { return request.team == bot->GetTeam() && request.dungeons.count(SiegeOfWyrmrestTemple) && !request.Full(); }))
+                {
+                    PlayerbotFactory factory(bot, 85, ITEM_QUALITY_EPIC);
+                    factory.InitRaidMember(AiFactory::GetPlayerSpecTab(bot), 384);
+                }
+            }
             queueLevels.erase(it);
             if (bot->IsBeingTeleported())
                 continue;
@@ -603,6 +630,9 @@ void RandomPlayerbotMgr::UpdateQueueBots(uint32 limit)
             uint8 level = 0;
             for (DungeonRequest const& request : dungeons)
             {
+                // A new character cannot have completed Siege yet.
+                if (fresh && request.dungeons.size() == 1 && request.dungeons.count(FallOfDeathwing))
+                    continue;
                 uint8 target = CandidateLevel(*info, request.level);
                 if (target && fresh == (target != info->Level) && request.CanUse(*info, target))
                 {
