@@ -87,6 +87,9 @@ DungeonHandler GetDungeonHandler(Player* bot)
                         return HandleMagmaw;
                     if (raid->GetBossState(1) == IN_PROGRESS)
                         return HandleOmnotron;
+                    if (raid->GetBossState(2) == IN_PROGRESS ||
+                        (!bot->IsInCombat() && bot->HasAura(82705) && raid->GetBossState(2) != DONE))
+                        return HandleChimaeron;
                     if (raid->GetBossState(3) == IN_PROGRESS)
                         return HandleAtramedes;
                     if (raid->GetBossState(4) == IN_PROGRESS)
@@ -402,6 +405,8 @@ public:
         // timing of raid haste. Let class rotations keep casting.
         bool const raid = (bot->GetMapId() == 754 || bot->GetMapId() == 669) && tactic.response != Response::None;
         if (raid && handler == HandleOmnotron && BlockOmnotronAttack(bot, action))
+            return 0.0f;
+        if (raid && handler == HandleChimaeron && BlockChimaeronAction(bot, action))
             return 0.0f;
         if (raid && handler == HandleMaloriak && BlockMaloriakAction(action))
             return 0.0f;

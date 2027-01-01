@@ -110,6 +110,8 @@ Tactic HandleMagmaw(PlayerbotAI* ai);
 Tactic HandleOmnotron(PlayerbotAI* ai);
 bool CheckOmnotronTargets(PlayerbotAI* ai);
 bool BlockOmnotronAttack(Player* bot, Action* action);
+Tactic HandleChimaeron(PlayerbotAI* ai);
+bool BlockChimaeronAction(Player* bot, Action* action);
 Tactic HandleAtramedes(PlayerbotAI* ai);
 Tactic HandleMaloriak(PlayerbotAI* ai);
 bool BlockMaloriakAction(Action* action);
@@ -134,6 +136,15 @@ struct ConclaveRotation
     bool storm = false;
 };
 
+struct ChimaeronTransition
+{
+    ObjectGuid boss;
+    std::chrono::steady_clock::time_point deadline;
+    std::chrono::steady_clock::time_point recovery;
+    bool massacre = false;
+    bool burn = false;
+};
+
 class EncounterTrigger : public Trigger
 {
 public:
@@ -141,12 +152,14 @@ public:
     bool IsActive() override;
     Tactic const& GetTactic() const { return _tactic; }
     ConclaveRotation& GetConclaveRotation() { return _rotation; }
+    ChimaeronTransition& GetChimaeronTransition() { return _transition; }
     void WarnOfGroundImpact(ObjectGuid caster, Position const& dest, Milliseconds delay);
     Position const* PendingGroundImpact(ObjectGuid caster) const;
 
 private:
     Tactic _tactic;
     ConclaveRotation _rotation;
+    ChimaeronTransition _transition;
     ObjectGuid _impactCaster;
     Position _impact;
     std::chrono::steady_clock::time_point _impactTime;

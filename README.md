@@ -134,6 +134,18 @@ Use `.playerbots raid t11 n dps 10` or choose another role and size. Clear the r
 
 See the [Wowhead Maloriak strategy guide](https://www.wowhead.com/cata/guide/raids/blackwing-descent/maloriak-strategy) for the encounter mechanics.
 
+### Chimaeron on normal difficulty
+
+Use `.playerbots raid t11 n dps 10` or choose another role and size. Summon the group inside the room with `/raid summon` and keep `stay` off. Finish Finkle Einhorn's dialogue at the cage to activate the Bile-O-Tron 800. With `AiPlayerbot.ApplyInstanceStrategies` enabled, bots spread out during the wake-up sequence. Check for Finkle's Mixture and let only the main tank approach Chimaeron until he wakes.
+
+* **Tanks** face Chimaeron toward the entrance. The main tank takes Break. The off-tank taunts as soon as Double Attack appears and the main tank taunts back when it disappears. If you chose either tank role, perform your half of the swap.
+* **Caustic Slime** requires more than six yards of separation. Keep everyone above 10,000 health under the Mixture and keep the Double Attack tank topped up.
+* **Feud** brings the whole raid together behind Chimaeron, toward Finkle's cage. Stack with the bots to share the slimes, then spread back out as the robot recovers.
+* **At 24%** stop attacking with the bots. Let Massacre land and give the healers time to restore the raid. If the robot goes offline, stay stacked through Feud. The bots use raid haste for recovery and the final push.
+* **Mortality** ends tank swaps. Use absorbs and defensives, kite if targeted, and burn down the boss.
+
+See the [Wowhead Chimaeron strategy guide](https://www.wowhead.com/cata/guide/raids/blackwing-descent/chimaeron-strategy) for the encounter mechanics.
+
 ### Atramedes on normal difficulty
 
 Use `.playerbots raid t11 n dps 10` or choose another role and size. Clear both groups of dwarven spirits, summon the raid inside the room with `/raid summon` and keep `stay` off. Ring the Ancient Bell to summon Atramedes. With `AiPlayerbot.ApplyInstanceStrategies` enabled, the bots react when you engage him.
