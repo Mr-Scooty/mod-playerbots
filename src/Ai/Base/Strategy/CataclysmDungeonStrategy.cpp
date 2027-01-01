@@ -32,16 +32,22 @@ namespace
 uint8 Roles(Player* bot)
 {
     Group* group = bot->GetGroup();
-    if (group && (group->isLFGGroup() || (bot->GetMapId() == 754 && group->isRaidGroup())))
+    if (group && (group->isLFGGroup() || (group->isRaidGroup() && (bot->GetMapId() == 754 || bot->GetMapId() == 669))))
         return group->GetLfgRoles(bot->GetGUID()) & (lfg::PLAYER_ROLE_TANK | lfg::PLAYER_ROLE_HEALER | lfg::PLAYER_ROLE_DAMAGE);
 
     return 0;
 }
 
-bool MovingToSafety(Player* bot, AiObjectContext* context)
+bool MovingToSafety(Player* bot, AiObjectContext* context, Tactic const& tactic)
 {
-    return bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE &&
-           AI_VALUE(LastMovement&, "last movement").priority == MovementPriority::MOVEMENT_FORCED;
+    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
+        return false;
+
+    // A new Pillar or Massive Crash warning supersedes a previous kite.
+    // Let the current move finish if it already goes to the safe spot.
+    LastMovement& last = AI_VALUE(LastMovement&, "last movement");
+    return last.priority == MovementPriority::MOVEMENT_FORCED &&
+        (bot->GetMapId() != 669 || !tactic.interruptCast || last.lastMoveShort.GetExactDist2d(tactic.point) < 2.0f);
 }
 
 using DungeonHandler = Tactic (*)(PlayerbotAI*);
@@ -72,6 +78,11 @@ DungeonHandler GetDungeonHandler(Player* bot)
             return GrimBatol;
         case 725:
             return Stonecore;
+        case 669:
+            if (!bot->GetMap()->IsHeroic())
+                if (InstanceScript* raid = bot->GetInstanceScript(); raid && raid->GetBossState(0) == IN_PROGRESS)
+                    return HandleMagmaw;
+            return nullptr;
         case 754:
             return bot->GetMap()->IsHeroic() ? nullptr : HandleFourWinds;
         case 755:
@@ -220,7 +231,8 @@ Tactic ChooseTactic(PlayerbotAI* ai)
 {
     Player* bot = ai->GetBot();
     if (!bot->IsAlive() || !bot->IsInWorld() || !bot->GetGroup() || bot->IsBeingTeleported() ||
-        (bot->GetVehicle() && bot->GetMapId() != 755 && bot->GetMapId() != 670 && bot->GetMapId() != 36 && bot->GetMapId() != 754))
+        (bot->GetVehicle() && bot->GetMapId() != 755 && bot->GetMapId() != 670 && bot->GetMapId() != 36 &&
+         bot->GetMapId() != 754 && bot->GetMapId() != 669))
         return {};
 
     DungeonHandler handler = GetDungeonHandler(bot);
@@ -246,7 +258,7 @@ Tactic ChooseTactic(PlayerbotAI* ai)
     }
 
     Tactic tactic = handler(ai);
-    if (tactic.response != Response::None)
+    if (tactic.response != Response::None || handler == HandleMagmaw)
         return tactic;
     if (!bot->IsInCombat())
     {
@@ -375,16 +387,16 @@ public:
                     return 0.0f;
 
         std::string const name = action->getName();
-        // Both Four Winds encounters own positioning, target assignments
-        // and the timing of raid haste. Let class rotations keep casting.
-        bool const fourWinds = bot->GetMapId() == 754 && tactic.response != Response::None;
-        if (fourWinds && (name == "bloodlust" || name == "heroism" || name == "time warp" ||
+        // Raid mechanics own positioning, target assignments and the
+        // timing of raid haste. Let class rotations keep casting.
+        bool const raid = (bot->GetMapId() == 754 || bot->GetMapId() == 669) && tactic.response != Response::None;
+        if (raid && (name == "bloodlust" || name == "heroism" || name == "time warp" ||
             (dynamic_cast<AttackAction*>(action) && name != "melee")))
             return 0.0f;
 
-        // Al'Akir and the Stormlings have separate tanks. The encounter
-        // action picks up loose adds and handles a missing main tank.
-        if (fourWinds && bot->GetInstanceScript() && bot->GetInstanceScript()->GetBossState(1) == IN_PROGRESS &&
+        // The encounter controls the tank swap after Mangle and keeps
+        // Al'Akir and the Stormlings on separate tanks.
+        if (raid && bot->GetInstanceScript() && (bot->GetMapId() == 669 || bot->GetInstanceScript()->GetBossState(1) == IN_PROGRESS) &&
             (name == "taunt" || name == "growl" || name == "dark command" || name == "death grip" ||
              name == "righteous defense" || name == "hand of reckoning"))
             return 0.0f;
@@ -402,12 +414,12 @@ public:
 
         // Reaching a target, facing it, or stopping to cast on the way back
         // can cancel a point move before the bot has left the damage area.
-        bool escaping = MovingToSafety(bot, context) || tactic.response == Response::Move ||
+        bool escaping = MovingToSafety(bot, context, tactic) || tactic.response == Response::Move ||
                         tactic.response == Response::Jump || tactic.response == Response::TurnAway;
         if (escaping && (name == "set facing" || dynamic_cast<CastSpellAction*>(action)))
             return 0.0f;
 
-        if (escaping || fourWinds || tactic.response == Response::Hold)
+        if (escaping || raid || tactic.response == Response::Hold)
             if ((dynamic_cast<MovementAction*>(action) && !dynamic_cast<AttackAction*>(action)) ||
                 name == "charge" || name == "intercept" || name == "feral charge - cat" || name == "shadowstep" ||
                 name == "blink" || name == "disengage" || name == "heroic leap")
@@ -930,7 +942,7 @@ bool EncounterTrigger::IsActive()
                 _tactic = {};
                 return false;
             }
-            return !MovingToSafety(bot, context);
+            return !MovingToSafety(bot, context, _tactic);
         default:
             return false;
     }
@@ -1021,7 +1033,16 @@ bool EncounterAction::Execute(Event /*event*/)
         case Response::SpellClick:
         {
             bool gossip = tactic.response == Response::Gossip;
-            if (Creature* npc = bot->GetNPCIfCanInteractWith(tactic.target, gossip ? UNIT_NPC_FLAG_GOSSIP : UNIT_NPC_FLAG_SPELLCLICK))
+            Creature* npc = bot->GetNPCIfCanInteractWith(tactic.target, gossip ? UNIT_NPC_FLAG_GOSSIP : UNIT_NPC_FLAG_SPELLCLICK);
+            // The friendly NPC interaction check rejects Magmaw. During
+            // Massive Crash he explicitly permits a hostile spell-click.
+            if (!npc && !gossip && bot->GetMapId() == 669 && bot->GetInstanceScript())
+                if (Creature* boss = bot->GetInstanceScript()->GetCreature(0); boss && boss->GetGUID() == tactic.target &&
+                    boss->HasFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK) &&
+                    boss->HasFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_ALLOW_ENEMY_INTERACT) &&
+                    bot->IsWithinDistInMap(boss, INTERACTION_DISTANCE) && bot->IsWithinLOSInMap(boss))
+                    npc = boss;
+            if (npc)
             {
                 // Do not resume the old approach to the boarding point on arrival.
                 bot->GetMotionMaster()->Clear();
@@ -1033,7 +1054,7 @@ bool EncounterAction::Execute(Event /*event*/)
         }
         case Response::Move:
         {
-            if (MovingToSafety(bot, context) || !botAI->CanMove() || botAI->HasStrategy("stay", BOT_STATE_COMBAT))
+            if (MovingToSafety(bot, context, tactic) || !botAI->CanMove() || botAI->HasStrategy("stay", BOT_STATE_COMBAT))
                 return false;
 
             if (bot->IsNonMeleeSpellCast(false))

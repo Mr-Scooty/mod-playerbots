@@ -99,6 +99,17 @@ After the Conclave, take a slipstream to the center and let the bots spread out 
 
 The timing follows the encounter's casts, auras and cloud spawns. See the [Wowhead Al'Akir strategy guide](https://www.wowhead.com/cata/guide/raids/throne-of-the-four-winds/alakir-strategy) for the mechanics.
 
+### Magmaw on normal difficulty
+
+Use `.playerbots raid t11 n dps 10` or choose your own role and raid size. In Blackwing Descent, clear the Drakonid Chainwielder on the approach and both Drakonid Drudges by the ledge first. Bring the group to the ledge with `/raid summon` and keep `stay` off. The strategy starts on pull with `AiPlayerbot.ApplyInstanceStrategies` enabled.
+
+* **Tanks** engage first and stay in melee on the right as you face Magmaw. Take over when the other tank has Sweltering Armor.
+* **Healers and melee** group on the left. Keep healing the tank during Mangle. Move out of the steaming side before Massive Crash.
+* **Ranged DPS** stay with the ranged bots. Move together when Pillar of Flame appears, slow the parasites and burn them down. Move away from the group if infected.
+* **Hooks and burst** are automatic. Two bots take the pincers and hook the spike. If you board first, fire your hook when the second rider is seated. Switch to the exposed head and use damage cooldowns while it is vulnerable.
+
+See the [Wowhead Magmaw strategy guide](https://www.wowhead.com/cata/guide/raids/blackwing-descent/magmaw-strategy) for the encounter mechanics.
+
 ## Installation
 
 Supported platforms are Ubuntu, Windows, and macOS. Other Linux distributions may work, but may not receive support.

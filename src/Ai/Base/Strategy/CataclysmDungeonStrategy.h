@@ -105,6 +105,7 @@ Tactic Stonecore(PlayerbotAI* ai);
 Tactic VortexPinnacle(PlayerbotAI* ai);
 Tactic ZulAman(PlayerbotAI* ai);
 Tactic ZulGurub(PlayerbotAI* ai);
+Tactic HandleMagmaw(PlayerbotAI* ai);
 Tactic HandleFourWinds(PlayerbotAI* ai);
 bool RideWind(PlayerbotAI* ai, Position const& destination);
 Tactic HandleEndTime(PlayerbotAI* ai);
