@@ -18,7 +18,10 @@
 #include "Player.h"
 #include "PlayerbotAI.h"
 #include "ScriptMgr.h"
+#include "Spell.h"
 #include "SpellAuras.h"
+#include "TemporarySummon.h"
+#include "Vehicle.h"
 #include <algorithm>
 #include <cmath>
 #include <iterator>
@@ -705,70 +708,474 @@ Tactic Council(PlayerbotAI* ai, Player* leader, InstanceScript* raid)
     return Tactic::Focus(target);
 }
 
-Tactic InFlight(Player* bot, Player* leader, Creature* boss)
+constexpr uint32 WindBurst = 87770;
+constexpr uint32 IceStorm = 46973;
+constexpr uint32 LightningStrikeTrigger = 48977;
+constexpr uint32 SquallClockwise = 47034;
+constexpr uint32 SquallCounterclockwise = 48852;
+constexpr uint32 SquallWarning = 87652;
+constexpr uint32 SquallActive = 87621;
+constexpr uint32 AcidRain = 88290;
+constexpr uint32 AcidRainDamage = 88301;
+constexpr uint32 Stormling = 47175;
+constexpr uint32 Feedback = 87904;
+constexpr uint32 LightningCloud = 48190;
+constexpr uint32 CloudDamage = 89587;
+constexpr float FullCircle = 2.0f * float(M_PI);
+constexpr float TankRadius = 35.0f;
+
+struct AlakirPosition
 {
-    // Keep the raid at the leader's altitude, with separation for Lightning
-    // Rod. A cloud fills its entire altitude band regardless of horizontal range.
-    bool rod = bot->HasAura(LightningRod) || bot->HasAura(LightningRodActive);
-    float height = leader->HasAura(EyeOfTheStorm) ? leader->GetPositionZ() : bot->GetPositionZ();
-    float angle = boss->GetAngle(leader) + (rod ? 1.5f : 0.0f);
-    std::vector<Creature*> clouds;
-    bot->GetCreatureListWithEntryInGrid(clouds, 48190, 200.0f);
-    for (Creature* cloud : clouds)
-        if (std::abs(cloud->GetPositionZ() - height) <= 12.0f)
-            height = cloud->GetPositionZ() - 18.0f;
+    Player* tank;
+    bool mainTank;
+    bool healer;
+    bool ranged;
+    float front;
+    float spread;
+    uint8 healerIndex;
+};
 
-    Position point(boss->GetPositionX() + 40.0f * std::cos(angle), boss->GetPositionY() + 40.0f * std::sin(angle),
-        std::clamp(height, 190.0f, 335.0f));
-    if (bot->GetExactDist(point) > 7.0f)
-        return { Response::RideWind, point, {}, 0, true };
+// Keep the same sectors even if a player dies, is carried off or takes a
+// slipstream late. Distribute healers separately, starting at the main tank.
+AlakirPosition Formation(Player* bot, Creature* boss)
+{
+    Group* group = bot->GetGroup();
+    ObjectGuid mainTank;
+    uint8 healerIndex = 0;
+    uint8 damageIndex = 0;
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        if ((slot.roles & lfg::PLAYER_ROLE_TANK) && (!mainTank || (slot.flags & MEMBER_FLAG_MAINTANK)))
+            mainTank = slot.guid;
+    }
 
-    return IsHealer(bot) ? Tactic::Hold() : Tactic::Focus(boss);
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        if (slot.guid == bot->GetGUID())
+            break;
+        if (slot.roles & lfg::PLAYER_ROLE_HEALER)
+            ++healerIndex;
+        else if (slot.roles & lfg::PLAYER_ROLE_DAMAGE)
+            ++damageIndex;
+    }
+
+    Player* tank = bot->GetMap()->GetPlayer(mainTank);
+    bool const main = mainTank == bot->GetGUID();
+    bool const healer = IsHealer(bot);
+    bool const ranged = healer || (!IsTank(bot) && PlayerbotAI::IsRanged(bot, true));
+    float const front = tank && boss->GetExactDist2d(tank) <= 75.0f ? boss->GetAngle(tank) : float(M_PI);
+    uint8 const sectors = bot->GetMap()->Is25ManRaid() ? 7 : 3;
+    uint8 const index = healer ? healerIndex : IsTank(bot) ? (main ? 0 : 1) : damageIndex + 2;
+    float angle = front + FullCircle * (index % sectors) / sectors;
+    // The seventh sector shares the healers on either side. Give each
+    // successive row of damage dealers a separate spot within its sector.
+    if (healer && sectors == 7)
+        angle += healerIndex == 5 ? 0.22f : -0.12f;
+    else if (!healer && !IsTank(bot))
+    {
+        if (sectors == 3)
+            angle += index / sectors == 1 ? -0.34f : 0.34f;
+        else
+            angle += index / sectors == 0 ? 0.32f : index / sectors == 1 ? -0.33f : 0.10f;
+    }
+    return { tank, main, healer, ranged, front, angle, healerIndex };
 }
 
-Tactic FinalPlatform(Player* bot, Player* leader, InstanceScript* raid)
+Position PlatformPoint(Creature* boss, float angle, float radius)
 {
+    Position point = OnRing(*boss, angle, radius);
+    point.m_positionZ = boss->GetHomePosition().GetPositionZ();
+    return point;
+}
+
+Tactic Reposition(Player* bot, Position const& point, float tolerance, bool urgent)
+{
+    if (bot->GetExactDist(point) > tolerance)
+        return { Response::RideWind, point, {}, 0, urgent };
+    // A previous dodge may still be carrying us out of the opening.
+    float x, y, z;
+    if (bot->GetMotionMaster()->GetDestination(x, y, z) && point.GetExactDist(x, y, z) > tolerance)
+        return { Response::Stop, {}, {} };
+    return {};
+}
+
+// The wall is an eight-seat rotating vehicle. The two passengers without
+// the warning or damage aura form the opening. Seat order alternates sides,
+// so measure their actual radii once the vehicle has turned onto its orbit.
+struct Squall
+{
+    float gap = 0.0f;
+    float delta = FullCircle;
+    float direction = 0.0f;
+};
+
+bool SquallCrossing(Player* bot, Creature* boss, Spell const* burst, Position& point)
+{
+    float const angle = boss->GetAngle(bot);
+    float const radius = boss->GetExactDist2d(bot);
+    Squall first, second;
+    for (uint32 entry : { SquallClockwise, SquallCounterclockwise })
+    {
+        std::vector<Creature*> walls;
+        boss->GetCreatureListWithEntryInGrid(walls, entry, 85.0f);
+        for (Creature* wall : walls)
+        {
+            Vehicle* vehicle = wall->GetVehicleKit();
+            if (!vehicle)
+                continue;
+
+            float delta = std::remainder(boss->GetAngle(wall) - angle, FullCircle);
+            if (entry == SquallCounterclockwise)
+                delta = -delta;
+            // A spawning line moves radially for several seconds. Step
+            // behind its starting angle while the seats are still turning.
+            if (boss->GetExactDist2d(wall) < 48.0f)
+            {
+                if (std::abs(delta) < 0.30f)
+                {
+                    float const side = entry == SquallClockwise ? 0.34f : -0.34f;
+                    point = PlatformPoint(boss, boss->GetAngle(wall) + side, burst ? 32.0f : TankRadius);
+                    return true;
+                }
+                continue;
+            }
+            if (delta < -0.16f || delta > 1.4f)
+                continue;
+
+            uint8 marked = 0;
+            uint8 gaps = 0;
+            float gap = 0.0f;
+            for (int8 seat = 0; seat < 8; ++seat)
+                if (Unit* tornado = vehicle->GetPassenger(seat))
+                {
+                    if (tornado->HasAura(SquallWarning) || tornado->HasAura(SquallActive))
+                        ++marked;
+                    else
+                    {
+                        gap += boss->GetExactDist2d(tornado);
+                        ++gaps;
+                    }
+                }
+
+            if (gaps != 2 || marked != 6)
+                continue;
+            Squall line{ std::clamp(gap / gaps, 31.0f, 63.0f), delta, entry == SquallClockwise ? -1.0f : 1.0f };
+            if (line.delta < first.delta)
+                std::swap(first, line);
+            if (line.delta < second.delta)
+                second = line;
+        }
+    }
+
+    if (!first.gap)
+        return false;
+
+    // The wall travels about 0.14 radians per second. Allow extra time on
+    // ice and avoid turning back halfway to the opening during Wind Burst.
+    float const run = std::max(bot->GetSpeed(MOVE_RUN), 1.0f);
+    float const distance = std::abs(radius - first.gap);
+    float const lead = (distance / run + 1.8f) * 0.15f;
+    if (first.delta > std::max(burst ? 0.85f : 0.48f, lead))
+        return false;
+
+    float heading = angle;
+    float const gap = first.gap;
+    if (burst && first.delta > 0.16f)
+    {
+        // Estimate the time to line up, pass through and run back in.
+        // Otherwise stay ahead on the inner rim until the knockback.
+        float const align = distance / run;
+        float const remaining = first.delta - 0.14f * align;
+        float const cross = std::max(remaining, 0.0f) / (0.14f + run / gap);
+        float const returnTime = std::max(gap - TankRadius, 0.0f) / run;
+        if (remaining < 0.08f || align + cross + returnTime + 0.6f > burst->GetRemainingCastTime() / 1000.0f)
+        {
+            heading += first.direction * std::clamp(0.82f - first.delta, 0.0f, 0.48f);
+            point = PlatformPoint(boss, heading, 31.0f);
+            return true;
+        }
+    }
+    if (first.delta > 0.0f && distance < 3.0f && (second.delta < 1.0f || burst))
+    {
+        // Step through early when the next wall is approaching from the
+        // opposite side. Leave time to change lanes between openings.
+        heading -= first.direction * std::min(0.23f, first.delta + 0.13f);
+    }
+    point = PlatformPoint(boss, heading, gap);
+    return true;
+}
+
+Tactic GroundPosition(Player* bot, Creature* boss, float angle, float radius, bool urgent, bool avoidStrike)
+{
+    float const here = boss->GetAngle(bot);
+    if (avoidStrike && boss->AI()->GetGUID(0))
+        if (Creature* strike = boss->FindNearestCreature(LightningStrikeTrigger, 15.0f))
+        {
+            float const facing = strike->GetOrientation();
+            float const diff = std::remainder(angle - facing, FullCircle);
+            float const side = std::remainder(here - facing, FullCircle);
+            urgent = std::abs(side) < 0.58f;
+            if (urgent || std::abs(diff) < 0.63f)
+                angle = facing + (side < 0 ? -0.68f : 0.68f);
+        }
+
+    // Break long chords into steps around the platform. Cutting straight
+    // through the inner 25 yards triggers Too Close Knockback.
+    float const turn = std::clamp(std::remainder(angle - here, FullCircle), -0.82f, 0.82f);
+    Position dest = PlatformPoint(boss, here + turn, radius);
+    std::vector<Hazard> ice;
+    AddHazards(bot, ice, IceStorm, 7.0f);
+    if (ClearApproach(*bot, dest, ice))
+        return Reposition(bot, dest, 2.0f, urgent);
+
+    // Escape the ice underfoot, then hold the safe side of the trail
+    // until the route back to the assigned spot opens up.
+    bool const hit = std::erase_if(ice, [bot](Hazard const& patch)
+    {
+        return bot->GetExactDist2d(patch.center) < patch.radius;
+    }) != 0;
+    if (!hit && !urgent && std::abs(boss->GetExactDist2d(bot) - radius) < 2.0f)
+        return Reposition(bot, *bot, 2.0f, false);
+
+    if (hit && !urgent && std::abs(turn) < 0.1f && bot->GetExactDist2d(dest) > 9.0f && ClearApproach(*bot, dest, ice))
+        return Reposition(bot, dest, 2.0f, true);
+
+    for (float offset : { 0.32f, -0.32f, 0.56f, -0.56f, 0.8f, -0.8f })
+    {
+        Position side = PlatformPoint(boss, here + offset, radius);
+        if (ClearApproach(*bot, side, ice))
+            return Reposition(bot, side, 2.0f, hit || urgent);
+    }
+    return Reposition(bot, urgent || hit ? dest : bot->GetPosition(), 2.0f, hit || urgent);
+}
+
+Tactic SustainRaid(PlayerbotAI* ai, AlakirPosition const& slot, uint8 rain)
+{
+    Player* bot = ai->GetBot();
+    Player* patient = nullptr;
+    uint8 injured = 0;
+    for (Group::MemberSlot const& member : bot->GetGroup()->GetMemberSlots())
+        if (Player* ally = bot->GetMap()->GetPlayer(member.guid); ally && ally->IsAlive() &&
+            !ally->GetVehicle() && ally->IsWithinDistInMap(bot, 38.0f))
+        {
+            if (ally->HealthBelowPct(80))
+                ++injured;
+            if (ally->HealthBelowPct(85) && (!patient || ally->GetHealthPct() < patient->GetHealthPct()))
+                patient = ally;
+        }
+
+    if (!patient)
+        return Tactic::Hold();
+
+    // Use actual Acid Rain stacks, not a timer. Stagger long raid heals
+    // while keeping emergency single-target healing available.
+    if (rain >= 4 && injured >= 3 && patient->HealthAbovePct(40) &&
+        (rain - 4) % (bot->GetMap()->Is25ManRaid() ? 6 : 3) == slot.healerIndex)
+        if (Tactic cooldown = CastAvailable(ai, bot, { 740, 64843, 98008, 31821 }); cooldown.response != Response::None)
+            return cooldown;
+
+    if (slot.tank && slot.tank->IsAlive() && slot.tank->HealthBelowPct(65) &&
+        patient->HealthAbovePct(45) && bot->IsWithinDistInMap(slot.tank, 38.0f))
+        patient = slot.tank;
+    if (Tactic heal = HealFocusedTarget(ai, patient, rain >= 4); heal.response != Response::None)
+        return heal;
+    return Tactic::Hold();
+}
+
+Creature* StormlingTarget(Player* bot, bool pickup)
+{
+    std::vector<Creature*> adds;
+    bot->GetCreatureListWithEntryInGrid(adds, Stormling, 140.0f);
+    Creature* target = nullptr;
+    for (Creature* add : adds)
+    {
+        if (!add->IsAlive() || !add->IsInCombat() || !bot->IsValidAttackTarget(add))
+            continue;
+        if (pickup && add->GetVictim() != bot)
+            return add;
+        if (!target || add->GetHealth() < target->GetHealth())
+            target = add;
+    }
+    return target;
+}
+
+Tactic FightOnPlatform(PlayerbotAI* ai, Creature* boss, bool fighting)
+{
+    Player* bot = ai->GetBot();
+    AlakirPosition slot = Formation(bot, boss);
+    bool const storm = EncounterAura(boss, AcidRain) != nullptr;
+    Spell const* burst = Casting(boss) == WindBurst ? boss->GetCurrentSpell(CURRENT_GENERIC_SPELL) : nullptr;
+    bool const offTank = IsTank(bot) && !slot.mainTank;
+    bool const tanking = slot.mainTank || (offTank && (!slot.tank || !slot.tank->IsAlive()));
+    Creature* add = storm && !tanking && !slot.healer ? StormlingTarget(bot, offTank) : nullptr;
+    Creature* target = add ? add : boss;
+
+    // Let attacks and healing continue once lined up with the opening.
+    Position safe;
+    if (SquallCrossing(bot, boss, burst, safe))
+    {
+        if (Tactic cross = Reposition(bot, safe, 1.2f, true); cross.response != Response::None)
+            return cross;
+    }
+    else
+    {
+        float angle = storm ? slot.front : slot.spread;
+        float radius = slot.ranged ? 51.0f : TankRadius;
+        // Hunters still need room for their minimum shot range.
+        if (storm && slot.ranged && bot->getClass() != CLASS_HUNTER)
+            radius = 41.0f;
+        bool urgent = false;
+        if (burst)
+        {
+            // Run straight in during the cast, leaving room for the knockback.
+            angle = boss->GetAngle(bot);
+            radius = 32.0f;
+            urgent = true;
+        }
+        else if (tanking)
+            urgent = !boss->IsWithinMeleeRange(bot);
+        else if (offTank && add)
+        {
+            if (add->GetVictim() != bot)
+            {
+                if (Tactic taunt = CastAvailable(ai, add, { 355, 6795, 62124, 56222 }); taunt.response != Response::None)
+                    return taunt;
+                angle = boss->GetAngle(add);
+                radius = std::clamp(boss->GetExactDist2d(add), 31.0f, 62.0f);
+            }
+            else
+            {
+                // Pull the five-yard aura off the stack, within healer and ranged reach.
+                angle = slot.front + 0.52f;
+                radius = 40.0f;
+            }
+        }
+        else if (add && !slot.ranged)
+        {
+            angle = boss->GetAngle(add);
+            radius = std::clamp(boss->GetExactDist2d(add), 31.0f, 62.0f);
+        }
+
+        if (Tactic move = GroundPosition(bot, boss, angle, radius, urgent, fighting && !storm && !burst && !tanking);
+            move.response != Response::None)
+            return move;
+    }
+
+    if (!fighting)
+        return Tactic::Hold();
+
+    if (tanking && boss->GetVictim() != bot)
+        if (Tactic taunt = CastAvailable(ai, boss, { 355, 6795, 62124, 56222 }); taunt.response != Response::None)
+            return taunt;
+
+    Aura* acid = EncounterAura(bot, AcidRainDamage);
+    uint8 const rain = acid ? acid->GetStackAmount() : 0;
+    if (IsTank(bot) && (bot->HealthBelowPct(45) || (rain >= 4 && bot->HealthBelowPct(75))))
+        if (Tactic save = TankCooldown(ai, rain >= 5 || bot->HealthBelowPct(45)); save.response != Response::None)
+            return save;
+
+    if (Aura* feedback = EncounterAura(boss, Feedback); storm && feedback && feedback->GetStackAmount() >= 3)
+    {
+        if (Tactic haste = PartyHaste(ai); haste.response != Response::None)
+            return haste;
+        if (!add && !slot.healer)
+            if (Tactic burn = BurstDamage(ai, boss); burn.response != Response::None)
+                return burn;
+    }
+
+    if (slot.healer)
+        return SustainRaid(ai, slot, rain);
+
+    // Normal Feedback lasts 30 seconds and new Stormlings arrive every
+    // 20 seconds, so damage dealers can kill them as soon as they engage.
+    return Tactic::Focus(target);
+}
+
+// Use the newest cloud to advance the whole raid, including players who
+// just returned from a knockback. Clouds fill a horizontal band, so only
+// altitude matters. Leave clearance above the permanent bottom cloud.
+float FlightHeight(Creature* boss, float altitude)
+{
+    constexpr float levels[] = { 320.0f, 298.0f, 194.0f, 216.0f, 238.0f };
+    std::vector<Creature*> clouds;
+    boss->GetCreatureListWithEntryInGrid(clouds, LightningCloud, 240.0f);
+    TempSummon* latest = nullptr;
+    for (Creature* cloud : clouds)
+        if (TempSummon* summon = cloud->ToTempSummon(); summon && (!latest || summon->GetTimer() > latest->GetTimer()))
+            latest = summon;
+
+    if (!latest)
+        return levels[0];
+
+    size_t last = 0;
+    for (size_t i = 1; i < std::size(levels); ++i)
+        if (std::abs(latest->GetPositionZ() - levels[i]) < std::abs(latest->GetPositionZ() - levels[last]))
+            last = i;
+
+    for (size_t i = 1; i <= std::size(levels); ++i)
+    {
+        float const height = levels[(last + i) % std::size(levels)];
+        // An off-stack player can place a cloud out of sequence. Never
+        // cross an older, active layer just to get back on the rotation.
+        if (std::none_of(clouds.begin(), clouds.end(), [height, altitude](Creature* cloud)
+            {
+                float const z = cloud->GetPositionZ();
+                return std::abs(z - height) < 14.0f ||
+                    (cloud->HasAura(CloudDamage) && (z - height) * (z - altitude) < 0.0f);
+            }))
+            return height;
+    }
+    return altitude;
+}
+
+Tactic InFlight(PlayerbotAI* ai, Creature* boss)
+{
+    Player* bot = ai->GetBot();
+    // The opening vehicle drops the raid west of Al'Akir. Keep that
+    // heading even if the leader is blown out or gets Lightning Rod.
+    bool const rod = EncounterAura(bot, LightningRod) || EncounterAura(bot, LightningRodActive);
+    float const angle = 2.85f + (rod ? 0.96f : 0.0f);
+    Position point = PlatformPoint(boss, angle, 35.0f);
+    point.m_positionZ = FlightHeight(boss, bot->GetPositionZ());
+    if (Tactic fly = Reposition(bot, point, 3.0f, true); fly.response != Response::None)
+        return fly;
+    return IsHealer(bot) ? SustainRaid(ai, Formation(bot, boss), 0) : Tactic::Focus(boss);
+}
+
+Tactic FinalPlatform(PlayerbotAI* ai, Player* leader, InstanceScript* raid)
+{
+    Player* bot = ai->GetBot();
     Creature* boss = raid->GetCreature(Alakir);
     if (!boss || !boss->IsAlive())
         return {};
 
-    if (raid->GetBossState(Alakir) != IN_PROGRESS)
+    bool const fighting = raid->GetBossState(Alakir) == IN_PROGRESS;
+    if (fighting && bot->HasAura(EyeOfTheStorm))
+        return InFlight(ai, boss);
+
+    if (!fighting)
     {
         // Only board once the player takes a slipstream or reaches the center.
         if (leader->GetExactDist2d(boss) > 75.0f && !leader->HasAura(87740) &&
             (!leader->GetVehicleBase() || leader->GetVehicleBase()->GetEntry() != Slipstream))
             return Tactic::Hold();
-        if (bot->GetExactDist2d(boss) <= 75.0f)
-            return Tactic::Hold();
-        if (Creature* wind = bot->FindNearestCreature(Slipstream, 85.0f))
+        if (bot->GetExactDist2d(boss) > 75.0f)
         {
-            if (bot->GetNPCIfCanInteractWith(wind->GetGUID(), UNIT_NPC_FLAG_SPELLCLICK))
-                return Tactic::SpellClick(wind);
-            // A bot can finish the Conclave near the rim, out of click range.
-            if (bot->GetExactDist2d(wind) > 5.0f)
-                return Tactic::Move({ wind->GetPositionX(), wind->GetPositionY(), 199.57f });
+            if (Creature* wind = bot->FindNearestCreature(Slipstream, 85.0f))
+            {
+                if (bot->GetNPCIfCanInteractWith(wind->GetGUID(), UNIT_NPC_FLAG_SPELLCLICK))
+                    return Tactic::SpellClick(wind);
+                if (bot->GetExactDist2d(wind) > 5.0f)
+                    return Tactic::Move({ wind->GetPositionX(), wind->GetPositionY(), 199.57f });
+            }
+            return Tactic::Hold();
         }
-        return Tactic::Hold();
     }
 
-    if (bot->HasAura(EyeOfTheStorm))
-        return InFlight(bot, leader, boss);
-
-    if (bot->GetExactDist2d(boss) > 75.0f)
+    // Wait for the initial flight vehicles to release their passengers.
+    if (bot->GetExactDist2d(boss) > 75.0f || (fighting && boss->HasReactState(REACT_PASSIVE)))
         return Tactic::Hold();
-
-    if (EncounterAura(boss, 88290) && !IsHealer(bot) && !(bot->GetGroup()->GetMemberFlags(bot->GetGUID()) & MEMBER_FLAG_MAINTANK))
-        if (Creature* add = FindEnemy(bot, 47175, 60.0f))
-            return Tactic::Focus(add);
-
-    if (bot->GetExactDist2d(boss) > 41.0f)
-    {
-        float angle = boss->GetAngle(bot);
-        return Tactic::Move({ boss->GetPositionX() + 37.0f * std::cos(angle), boss->GetPositionY() + 37.0f * std::sin(angle),
-            boss->GetHomePosition().GetPositionZ() });
-    }
-
-    return IsHealer(bot) ? Tactic::Hold() : Tactic::Focus(boss);
+    return FightOnPlatform(ai, boss, fighting);
 }
 }
 
@@ -799,7 +1206,7 @@ Tactic HandleFourWinds(PlayerbotAI* ai)
         return tactic;
     }
 
-    return FinalPlatform(bot, leader, raid);
+    return FinalPlatform(ai, leader, raid);
 }
 
 bool RideWind(PlayerbotAI* ai, Position const& destination)
@@ -813,17 +1220,30 @@ bool RideWind(PlayerbotAI* ai, Position const& destination)
     if (!flying)
     {
         Platform current = Island(bot);
-        if (current == Outside || (bot->HasAura(JetStream) && destination.GetExactDist2d(Platforms[current]) > 60.0f))
-            return false;
-        for (uint32 id : Pads[current])
-            if (AreaTriggerEntry const* pad = sAreaTriggerStore.LookupEntry(id))
-                if (destination.GetExactDist2d(pad->Pos.X, pad->Pos.Y) < 1.0f && bot->GetExactDist2d(destination) < 3.0f)
-                {
-                    // Discard the approach path so it cannot resume across the gap after landing.
-                    bot->GetMotionMaster()->Clear();
-                    bot->StopMoving();
-                    return sScriptMgr->OnAreaTrigger(bot, pad);
-                }
+        if (current == Outside)
+        {
+            // The center is lower than the four islands and has no jet pads.
+            InstanceScript* raid = bot->GetInstanceScript();
+            Creature* boss = raid ? raid->GetCreature(Alakir) : nullptr;
+            if (!boss || raid->GetBossState(Conclave) != DONE || bot->GetExactDist2d(boss) > 75.0f ||
+                destination.GetExactDist2d(boss) > 68.0f || destination.GetExactDist2d(boss) < 28.0f ||
+                std::abs(destination.GetPositionZ() - boss->GetHomePosition().GetPositionZ()) > 1.0f)
+                return false;
+        }
+        else
+        {
+            if (bot->HasAura(JetStream) && destination.GetExactDist2d(Platforms[current]) > 60.0f)
+                return false;
+            for (uint32 id : Pads[current])
+                if (AreaTriggerEntry const* pad = sAreaTriggerStore.LookupEntry(id))
+                    if (destination.GetExactDist2d(pad->Pos.X, pad->Pos.Y) < 1.0f && bot->GetExactDist2d(destination) < 3.0f)
+                    {
+                        // Discard the approach path so it cannot resume across the gap after landing.
+                        bot->GetMotionMaster()->Clear();
+                        bot->StopMoving();
+                        return sScriptMgr->OnAreaTrigger(bot, pad);
+                    }
+        }
     }
 
     float x, y, z;

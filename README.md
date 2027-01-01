@@ -89,6 +89,16 @@ Use `.playerbots raid t11 n dps 10` or choose your own role and size. Summon at 
 
 Bots use the jet streams themselves. Keep the `stay` strategy off for this encounter.
 
+### Al'Akir on normal difficulty
+
+After the Conclave, take a slipstream to the center and let the bots spread out before pulling. Keep `stay` off. The same strategy runs automatically for 10 and 25 players with `AiPlayerbot.ApplyInstanceStrategies` enabled.
+
+* **100–80%** Find a small group near a healer. The main tank stays in melee. Ranged players stand on the outer ring and run in during Wind Burst. Watch the gaps in Squall Line and avoid the ice trails.
+* **80–25%** Group up near the main tank. The off-tank pulls Stormlings away from the group and DPS kill them promptly to maintain Feedback. Save Bloodlust, Heroism or Time Warp for the third stack.
+* **Below 25%** Fly with the bots on the west side near Al'Akir's head. Follow them down one level, dive near the bottom, then climb in steps as Lightning Clouds appear. With Lightning Rod, move at least 20 yards sideways at the group's altitude until the effect ends.
+
+The timing follows the encounter's casts, auras and cloud spawns. See the [Wowhead Al'Akir strategy guide](https://www.wowhead.com/cata/guide/raids/throne-of-the-four-winds/alakir-strategy) for the mechanics.
+
 ## Installation
 
 Supported platforms are Ubuntu, Windows, and macOS. Other Linux distributions may work, but may not receive support.

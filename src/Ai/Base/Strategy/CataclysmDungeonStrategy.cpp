@@ -375,13 +375,18 @@ public:
                     return 0.0f;
 
         std::string const name = action->getName();
-        // The Conclave controls approaches on the three separate platforms.
-        // Formation, follow and gap closers can take a bot back into a field
-        // or try to path across the void to the leader's target.
-        bool const conclave = bot->GetMapId() == 754 && tactic.response != Response::None &&
-            bot->GetInstanceScript() && bot->GetInstanceScript()->GetBossState(0) != DONE;
-        if (conclave && (name == "bloodlust" || name == "heroism" || name == "time warp" ||
+        // Both Four Winds encounters own positioning, target assignments
+        // and the timing of raid haste. Let class rotations keep casting.
+        bool const fourWinds = bot->GetMapId() == 754 && tactic.response != Response::None;
+        if (fourWinds && (name == "bloodlust" || name == "heroism" || name == "time warp" ||
             (dynamic_cast<AttackAction*>(action) && name != "melee")))
+            return 0.0f;
+
+        // Al'Akir and the Stormlings have separate tanks. The encounter
+        // action picks up loose adds and handles a missing main tank.
+        if (fourWinds && bot->GetInstanceScript() && bot->GetInstanceScript()->GetBossState(1) == IN_PROGRESS &&
+            (name == "taunt" || name == "growl" || name == "dark command" || name == "death grip" ||
+             name == "righteous defense" || name == "hand of reckoning"))
             return 0.0f;
 
         if ((name == "flame orb" || name == "frostfire orb") && !CanLaunchOrb(bot, AI_VALUE(Unit*, "current target")))
@@ -402,7 +407,7 @@ public:
         if (escaping && (name == "set facing" || dynamic_cast<CastSpellAction*>(action)))
             return 0.0f;
 
-        if (escaping || conclave || tactic.response == Response::Hold)
+        if (escaping || fourWinds || tactic.response == Response::Hold)
             if ((dynamic_cast<MovementAction*>(action) && !dynamic_cast<AttackAction*>(action)) ||
                 name == "charge" || name == "intercept" || name == "feral charge - cat" || name == "shadowstep" ||
                 name == "blink" || name == "disengage" || name == "heroic leap")
