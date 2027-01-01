@@ -291,6 +291,12 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 
     AllowActivity();
 
+    // Auto attacks, pets and queued shots keep attacking during the AI delay.
+    // A golem's shield can finish casting before the next class action.
+    if (bot->GetMapId() == 669 && sPlayerbotAIConfig.applyInstanceStrategies && bot->IsInCombat() &&
+        HasStrategy("cataclysm dungeons", BOT_STATE_COMBAT) && CataclysmDungeons::CheckOmnotronTargets(this))
+        SetNextCheckDelay(0);
+
     // A pending spell delays the next AI update until cast completion. Allow
     // the encounter strategy to react while there is still time to get clear.
     if (sPlayerbotAIConfig.applyInstanceStrategies && bot->IsInCombat() && bot->IsNonMeleeSpellCast(false, false, true) &&

@@ -110,6 +110,17 @@ Use `.playerbots raid t11 n dps 10` or choose your own role and raid size. In Bl
 
 See the [Wowhead Magmaw strategy guide](https://www.wowhead.com/cata/guide/raids/blackwing-descent/magmaw-strategy) for the encounter mechanics.
 
+### Omnotron Defense System on normal difficulty
+
+Use `.playerbots raid t11 n dps 10` or choose another role and size. Clear the two Golem Sentries, summon the raid inside the room with `/raid summon` and keep `stay` off. With `AiPlayerbot.ApplyInstanceStrategies` enabled, the bots react when you pull the first active golem.
+
+* **Tanks** hold the first golem and pick up the next one with the free tank. Move your golem out of Power Generators and separate it before a shield or Poison Protocol. The bots follow the actual activation order.
+* **DPS** switch off a shielding golem immediately, including pets and auto attacks. Interrupt Arcane Annihilator. Use safe Power Generators and let ranged DPS slow and kill Poison Bombs while melee keep clear.
+* **Healers** cover both tanks and the raid during Incineration Security Measure. Remove Soaked in Poison when possible.
+* **Everyone** leave Chemical Clouds and poison puddles. Run to a clear flank with Lightning Conductor or Acquiring Target. On ShatterCore, Flamethrower follows its target throughout the channel. Wait for it to end before returning.
+
+See the [Wowhead Omnotron strategy guide](https://www.wowhead.com/cata/guide/raids/blackwing-descent/omnotron-defense-system-strategy) for the encounter mechanics.
+
 ## Installation
 
 Supported platforms are Ubuntu, Windows, and macOS. Other Linux distributions may work, but may not receive support.

@@ -43,7 +43,7 @@ bool MovingToSafety(Player* bot, AiObjectContext* context, Tactic const& tactic)
     if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
         return false;
 
-    // A new Pillar or Massive Crash warning supersedes a previous kite.
+    // A new danger in Blackwing Descent supersedes a previous kite.
     // Let the current move finish if it already goes to the safe spot.
     LastMovement& last = AI_VALUE(LastMovement&, "last movement");
     return last.priority == MovementPriority::MOVEMENT_FORCED &&
@@ -80,8 +80,13 @@ DungeonHandler GetDungeonHandler(Player* bot)
             return Stonecore;
         case 669:
             if (!bot->GetMap()->IsHeroic())
-                if (InstanceScript* raid = bot->GetInstanceScript(); raid && raid->GetBossState(0) == IN_PROGRESS)
-                    return HandleMagmaw;
+                if (InstanceScript* raid = bot->GetInstanceScript())
+                {
+                    if (raid->GetBossState(0) == IN_PROGRESS)
+                        return HandleMagmaw;
+                    if (raid->GetBossState(1) == IN_PROGRESS)
+                        return HandleOmnotron;
+                }
             return nullptr;
         case 754:
             return bot->GetMap()->IsHeroic() ? nullptr : HandleFourWinds;
@@ -258,7 +263,7 @@ Tactic ChooseTactic(PlayerbotAI* ai)
     }
 
     Tactic tactic = handler(ai);
-    if (tactic.response != Response::None || handler == HandleMagmaw)
+    if (tactic.response != Response::None || handler == HandleMagmaw || handler == HandleOmnotron)
         return tactic;
     if (!bot->IsInCombat())
     {
@@ -367,7 +372,8 @@ public:
 
     float GetValue(Action* action) override
     {
-        if (dynamic_cast<EncounterAction*>(action) || !GetDungeonHandler(bot))
+        DungeonHandler handler = GetDungeonHandler(bot);
+        if (dynamic_cast<EncounterAction*>(action) || !handler)
             return 1.0f;
 
         auto* trigger = dynamic_cast<EncounterTrigger*>(context->GetTrigger("cataclysm encounter"));
@@ -390,12 +396,15 @@ public:
         // Raid mechanics own positioning, target assignments and the
         // timing of raid haste. Let class rotations keep casting.
         bool const raid = (bot->GetMapId() == 754 || bot->GetMapId() == 669) && tactic.response != Response::None;
+        if (raid && handler == HandleOmnotron && BlockOmnotronAttack(bot, action))
+            return 0.0f;
+
         if (raid && (name == "bloodlust" || name == "heroism" || name == "time warp" ||
             (dynamic_cast<AttackAction*>(action) && name != "melee")))
             return 0.0f;
 
-        // The encounter controls the tank swap after Mangle and keeps
-        // Al'Akir and the Stormlings on separate tanks.
+        // The encounter assigns tanks to golems, swaps after Mangle
+        // and keeps Al'Akir and the Stormlings on separate tanks.
         if (raid && bot->GetInstanceScript() && (bot->GetMapId() == 669 || bot->GetInstanceScript()->GetBossState(1) == IN_PROGRESS) &&
             (name == "taunt" || name == "growl" || name == "dark command" || name == "death grip" ||
              name == "righteous defense" || name == "hand of reckoning"))
