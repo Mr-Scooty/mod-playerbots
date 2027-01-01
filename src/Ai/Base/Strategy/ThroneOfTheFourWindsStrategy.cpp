@@ -459,7 +459,9 @@ Tactic HealPlatform(PlayerbotAI* ai, InstanceScript* raid, Platform current, Cre
         if (bot->GetPowerPct(POWER_MANA) < 65.0f)
             if (Tactic tide = CastAvailable(ai, bot, { 16190 }); tide.response != Response::None)
                 return tide;
-        if (patient)
+        // The damage buff persists after the jets reopen. A tank still
+        // taking empowered hits needs the full emergency rotation.
+        if (patient && !(addsAlive && EncounterAura(boss, Zephyr) && IsTank(patient)))
             if (Tactic wave = CastAvailable(ai, patient, { 61295, 331 }); wave.response != Response::None)
                 return wave;
     }
@@ -598,7 +600,7 @@ Tactic Council(PlayerbotAI* ai, Player* leader, InstanceScript* raid)
     // Zephyr empowers every surviving Creeper. Anshal stops attacking
     // during the channel, but the replacement tank is still taking hits.
     if (tank && current == West)
-        if (Aura* zephyr = EncounterAura(boss, Zephyr); zephyr && zephyr->GetStackAmount() >= 8)
+        if (Aura* zephyr = EncounterAura(boss, Zephyr); zephyr && zephyr->GetStackAmount() >= 12)
             if (Tactic cd = TankCooldown(ai, true); cd.response != Response::None)
                 return cd;
 
