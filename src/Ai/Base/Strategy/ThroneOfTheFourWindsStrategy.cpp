@@ -595,6 +595,18 @@ Tactic Council(PlayerbotAI* ai, Player* leader, InstanceScript* raid)
                     return Tactic::Move(ready);
                 break;
             }
+
+            // An Ice Patch can block every direct approach. Waiting for
+            // it to expire leaves Anshal without a replacement during the
+            // eight-second transit lockout. Take a short step around it.
+            Position staging = OnRing(Platforms[current], heading, 38.0f);
+            if (current == North && bot->GetExactDist2d(staging) > 32.0f)
+                for (float turn : { 0.65f, -0.65f, 1.1f, -1.1f, 1.32f, -1.32f })
+                {
+                    Position step = OnRing(*bot, bot->GetAngle(staging) + turn, 12.0f);
+                    if (step.GetExactDist2d(Platforms[current]) < 40.0f && ClearApproach(*bot, step, hazards))
+                        return Tactic::Move(step);
+                }
         }
 
     // Zephyr empowers every surviving Creeper. Anshal stops attacking
