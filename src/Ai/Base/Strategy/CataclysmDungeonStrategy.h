@@ -115,6 +115,10 @@ bool BlockChimaeronAction(Player* bot, Action* action);
 Tactic HandleAtramedes(PlayerbotAI* ai);
 Tactic HandleMaloriak(PlayerbotAI* ai);
 bool BlockMaloriakAction(Action* action);
+Tactic HandleNefarian(PlayerbotAI* ai);
+bool MoveOnBlackwingElevator(PlayerbotAI* ai, Tactic const& tactic);
+bool UpdateBlackwingElevator(PlayerbotAI* ai);
+bool BlockNefarianAction(Player* bot, Action* action, Tactic const& tactic);
 Tactic HandleFourWinds(PlayerbotAI* ai);
 bool RideWind(PlayerbotAI* ai, Position const& destination);
 Tactic HandleEndTime(PlayerbotAI* ai);
@@ -145,6 +149,17 @@ struct ChimaeronTransition
     bool burn = false;
 };
 
+struct NefarianPull
+{
+    ObjectGuid boss;
+    uint32 instance = 0;
+    uint8 pillar = 3;
+    uint8 electrocutes = 0;
+    bool finishOnyxia = false;
+    bool submerged = false;
+    std::chrono::steady_clock::time_point crackle;
+};
+
 class EncounterTrigger : public Trigger
 {
 public:
@@ -153,6 +168,7 @@ public:
     Tactic const& GetTactic() const { return _tactic; }
     ConclaveRotation& GetConclaveRotation() { return _rotation; }
     ChimaeronTransition& GetChimaeronTransition() { return _transition; }
+    NefarianPull& GetNefarianPull() { return _nefarian; }
     void WarnOfGroundImpact(ObjectGuid caster, Position const& dest, Milliseconds delay);
     Position const* PendingGroundImpact(ObjectGuid caster) const;
 
@@ -160,6 +176,7 @@ private:
     Tactic _tactic;
     ConclaveRotation _rotation;
     ChimaeronTransition _transition;
+    NefarianPull _nefarian;
     ObjectGuid _impactCaster;
     Position _impact;
     std::chrono::steady_clock::time_point _impactTime;

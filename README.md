@@ -134,6 +134,17 @@ Use `.playerbots raid t11 n dps 10` or choose another role and size. Clear the r
 
 See the [Wowhead Maloriak strategy guide](https://www.wowhead.com/cata/guide/raids/blackwing-descent/maloriak-strategy) for the encounter mechanics.
 
+### Nefarian on normal difficulty
+
+Use `.playerbots raid t11 n dps 10` or choose another role and size. After the first five bosses, use `/raid summon` beside the Orb of Culmination. Keep `stay` off and `AiPlayerbot.ApplyInstanceStrategies` enabled. Activate the orb, wait for the floor to rise and Onyxia to wake, then drop down. Bots follow once combat starts.
+
+* **Two dragons.** Facing into the arena from the orb, the off-tank pulls Onyxia left and the main tank takes Nefarian right when he lands. Keep their centres more than 50 yards apart. Stand on a wing. Turn Onyxia a quarter turn during Lightning Discharge so her tail faces the raid. A third tank or a mobile damage dealer kites the bone warriors.
+* **Targets.** Take Onyxia to about 30%, switch to Nefarian and return to finish Onyxia by 73% on Nefarian or earlier if her charge is high. Expect Electrocute at each 10% of Nefarian's health.
+* **Lava.** Take the pillar directly opposite the orb. Swim up and jump onto it, interrupt Blast Nova and kill your Chromatic Prototype. Bots split across all three pillars. Wait for the floor to rise before jumping back down.
+* **Final burn.** The main tank holds Nefarian in the centre. The off-tank kites reanimated warriors away from Shadowblaze and the breath. Stack on the boss's side, use raid haste and cover each Electrocute.
+
+See the [Wowhead Nefarian strategy guide](https://www.wowhead.com/cata/guide/raids/blackwing-descent/nefarian-strategy) for the encounter mechanics.
+
 ### Chimaeron on normal difficulty
 
 Use `.playerbots raid t11 n dps 10` or choose another role and size. Summon the group inside the room with `/raid summon` and keep `stay` off. Finish Finkle Einhorn's dialogue at the cage to activate the Bile-O-Tron 800. With `AiPlayerbot.ApplyInstanceStrategies` enabled, bots spread out during the wake-up sequence. Check for Finkle's Mixture and let only the main tank approach Chimaeron until he wakes.

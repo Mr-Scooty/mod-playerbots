@@ -183,6 +183,9 @@ Tactic FollowThroughPortal(Player* bot, Player* leader, uint32 entrance, uint32 
 bool UpdateDungeonLift(PlayerbotAI* ai)
 {
     Player* bot = ai->GetBot();
+    if (bot->GetMapId() == 669 && !bot->GetMap()->IsHeroic())
+        return UpdateBlackwingElevator(ai);
+
     if (!LiftEntry(bot))
         return false;
 

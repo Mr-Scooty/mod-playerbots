@@ -94,6 +94,13 @@ DungeonHandler GetDungeonHandler(Player* bot)
                         return HandleAtramedes;
                     if (raid->GetBossState(4) == IN_PROGRESS)
                         return HandleMaloriak;
+                    if (raid->GetBossState(5) == IN_PROGRESS)
+                        return HandleNefarian;
+                    // Onyxia has woken. Line up on the balcony and
+                    // follow the player's drop before combat begins.
+                    if (Creature* onyxia = raid->GetCreature(33))
+                        if (onyxia->HasAura(81516))
+                            return HandleNefarian;
                 }
             return nullptr;
         case 754:
@@ -410,6 +417,8 @@ public:
             return 0.0f;
         if (raid && handler == HandleMaloriak && BlockMaloriakAction(action))
             return 0.0f;
+        if (raid && handler == HandleNefarian && BlockNefarianAction(bot, action, tactic))
+            return 0.0f;
         if (tactic.response == Response::PauseDamage &&
             (dynamic_cast<AttackAction*>(action) || dynamic_cast<CastSpellAction*>(action)))
             return 0.0f;
@@ -566,6 +575,12 @@ Tactic CastAvailable(PlayerbotAI* ai, Unit* target, std::initializer_list<uint32
             continue;
 
         if (info->PowerType < MAX_POWERS && bot->GetPower(Powers(info->PowerType)) < info->CalcPowerCost(bot, info->GetSchoolMask()))
+            continue;
+
+        // CanCastSpell skips costs. A death knight with no available
+        // frost or death rune must keep moving instead of retrying Chains of Ice.
+        if (info->PowerType == POWER_RUNE && info->RuneCostID &&
+            Spell(bot, info, TRIGGERED_NONE).CheckRuneCost(info->RuneCostID) != SPELL_CAST_OK)
             continue;
 
         if (ai->CanCastSpell(id, target))
@@ -1034,10 +1049,23 @@ bool EncounterAction::Execute(Event /*event*/)
             if (tactic.target.IsEmpty() && tactic.spellId)
                 return bot->CastSpell(tactic.point, tactic.spellId) == SPELL_CAST_OK;
             if (Unit* caster = botAI->GetUnit(tactic.target))
+            {
+                if (GetDungeonHandler(bot) == HandleNefarian && bot->IsHostileTo(caster) && !bot->HasInArc(float(M_PI), caster))
+                {
+                    // Turn for instant shots while preserving the kiting spline.
+                    if (bot->isMoving())
+                        bot->SetOrientation(bot->GetAngle(caster));
+                    else
+                        bot->SetFacingToObject(caster);
+                }
                 return botAI->CastSpell(tactic.spellId, caster);
+            }
             return false;
         case Response::Jump:
         {
+            if (GetDungeonHandler(bot) == HandleNefarian)
+                return MoveOnBlackwingElevator(botAI, tactic);
+
             if (!botAI->CanMove() || botAI->HasStrategy("stay", BOT_STATE_COMBAT) ||
                 bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE)
                 return false;
@@ -1089,6 +1117,9 @@ bool EncounterAction::Execute(Event /*event*/)
         }
         case Response::Move:
         {
+            if (GetDungeonHandler(bot) == HandleNefarian)
+                return MoveOnBlackwingElevator(botAI, tactic);
+
             if (MovingToSafety(bot, context, tactic) || !botAI->CanMove() || botAI->HasStrategy("stay", BOT_STATE_COMBAT))
                 return false;
 

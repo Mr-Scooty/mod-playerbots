@@ -45,21 +45,12 @@ void ServerFacade::SetFacingTo(Player* bot, WorldObject* wo, bool /*force*/)
     if (!bot)
         return;
 
-    float angle = bot->GetAngle(wo);
+    bot->SetOrientation(bot->GetAngle(wo));
 
-    // if (!force && bot->isMoving())
-    //     bot->SetFacingTo(bot->GetAngle(wo));
-    // else
-    // {
-    bot->SetOrientation(angle);
-
+    // The object overload converts the world angle to a passenger
+    // angle on transports such as the Blackwing Descent elevator.
     if (!bot->HasUnitMovementFlag(MOVEMENTFLAG_ROOT))
-        // enforce (bool force) true otherwhise when using real-client with self-bot wont
-        // recieve update; e.g. will not face the target when using (mostly ranged) attack
-        // ShatterCore: 3.3.5a's SendMovementFlagUpdate(true) has no 4.3.4 equivalent; the
-        // core Unit::SetFacingTo(ori, force=true) sets orientation and broadcasts the facing
-        // update through the movement update system, preserving the original intent.
-        bot->SetFacingTo(angle, true);
+        bot->SetFacingToObject(wo, true);
 }
 
 Unit* ServerFacade::GetChaseTarget(Unit* target)
