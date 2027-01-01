@@ -36,7 +36,8 @@ enum class Response
     Cast,
     Stop,
     Gossip,
-    RideWind
+    RideWind,
+    PauseDamage
 };
 
 // Trigger checks and action execution can be separated by other AI work.
@@ -109,6 +110,8 @@ Tactic HandleMagmaw(PlayerbotAI* ai);
 Tactic HandleOmnotron(PlayerbotAI* ai);
 bool CheckOmnotronTargets(PlayerbotAI* ai);
 bool BlockOmnotronAttack(Player* bot, Action* action);
+Tactic HandleMaloriak(PlayerbotAI* ai);
+bool BlockMaloriakAction(Action* action);
 Tactic HandleFourWinds(PlayerbotAI* ai);
 bool RideWind(PlayerbotAI* ai, Position const& destination);
 Tactic HandleEndTime(PlayerbotAI* ai);

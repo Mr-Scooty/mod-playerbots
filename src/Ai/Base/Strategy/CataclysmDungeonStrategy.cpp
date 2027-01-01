@@ -15,6 +15,7 @@
 #include "Map.h"
 #include "MotionMaster.h"
 #include "MovementTypedefs.h"
+#include "Pet.h"
 #include "PlayerbotAI.h"
 #include "PlayerbotAIConfig.h"
 #include "Playerbots.h"
@@ -86,6 +87,8 @@ DungeonHandler GetDungeonHandler(Player* bot)
                         return HandleMagmaw;
                     if (raid->GetBossState(1) == IN_PROGRESS)
                         return HandleOmnotron;
+                    if (raid->GetBossState(4) == IN_PROGRESS)
+                        return HandleMaloriak;
                 }
             return nullptr;
         case 754:
@@ -263,7 +266,7 @@ Tactic ChooseTactic(PlayerbotAI* ai)
     }
 
     Tactic tactic = handler(ai);
-    if (tactic.response != Response::None || handler == HandleMagmaw || handler == HandleOmnotron)
+    if (tactic.response != Response::None || handler == HandleMagmaw || handler == HandleOmnotron || handler == HandleMaloriak)
         return tactic;
     if (!bot->IsInCombat())
     {
@@ -398,12 +401,17 @@ public:
         bool const raid = (bot->GetMapId() == 754 || bot->GetMapId() == 669) && tactic.response != Response::None;
         if (raid && handler == HandleOmnotron && BlockOmnotronAttack(bot, action))
             return 0.0f;
+        if (raid && handler == HandleMaloriak && BlockMaloriakAction(action))
+            return 0.0f;
+        if (tactic.response == Response::PauseDamage &&
+            (dynamic_cast<AttackAction*>(action) || dynamic_cast<CastSpellAction*>(action)))
+            return 0.0f;
 
         if (raid && (name == "bloodlust" || name == "heroism" || name == "time warp" ||
             (dynamic_cast<AttackAction*>(action) && name != "melee")))
             return 0.0f;
 
-        // The encounter assigns tanks to golems, swaps after Mangle
+        // The encounter assigns tanks to golems or adds, swaps after Mangle
         // and keeps Al'Akir and the Stormlings on separate tanks.
         if (raid && bot->GetInstanceScript() && (bot->GetMapId() == 669 || bot->GetInstanceScript()->GetBossState(1) == IN_PROGRESS) &&
             (name == "taunt" || name == "growl" || name == "dark command" || name == "death grip" ||
@@ -933,6 +941,9 @@ bool EncounterTrigger::IsActive()
             // has set the AI target and switched to the combat strategy.
             return botAI->GetState() != BOT_STATE_COMBAT || !bot->GetVictim() ||
                    bot->GetVictim()->GetGUID() != _tactic.target || AI_VALUE(Unit*, "current target") != bot->GetVictim();
+        case Response::PauseDamage:
+            return bot->GetVictim() || AI_VALUE(Unit*, "current target") || bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL) ||
+                (bot->GetPet() && bot->GetPet()->GetVictim());
         case Response::Stop:
         case Response::TurnAway:
         case Response::UseObject:
@@ -966,6 +977,14 @@ bool EncounterAction::Execute(Event /*event*/)
             return RideWind(botAI, tactic.point);
         case Response::Focus:
             return Attack(botAI->GetUnit(tactic.target));
+        case Response::PauseDamage:
+            bot->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
+            bot->AttackStop();
+            bot->SetSelection(ObjectGuid::Empty);
+            context->GetValue<Unit*>("current target")->Set(nullptr);
+            if (bot->GetPet() && bot->GetPet()->GetVictim())
+                botAI->PetFollow();
+            return true;
         case Response::UseObject:
             if (GameObject* object = bot->GetGameObjectIfCanInteractWith(tactic.target))
                 if (!object->HasFlag(GAMEOBJECT_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE | GO_FLAG_LOCKED))

@@ -121,6 +121,19 @@ Use `.playerbots raid t11 n dps 10` or choose another role and size. Clear the t
 
 See the [Wowhead Omnotron strategy guide](https://www.wowhead.com/cata/guide/raids/blackwing-descent/omnotron-defense-system-strategy) for the encounter mechanics.
 
+### Maloriak on normal difficulty
+
+Use `.playerbots raid t11 n dps 10` or choose another role and size. Clear the room, use `/raid summon` inside and keep `stay` off. With `AiPlayerbot.ApplyInstanceStrategies` enabled, the bots react when you pull Maloriak.
+
+* **Tanks** keep Maloriak near the cauldron facing the entrance. The off-tank picks up Aberrations and kites them across the entrance, away from the boss. Bring them together at the stairs for Debilitating Slime.
+* **Interrupts** stop Arcane Storm immediately. Let the bots handle Release Aberrations. They aim for nine at a time and interrupt further releases during green. Steal or dispel Remedy.
+* **Red** stack in front with the main tank to share Scorching Blast. Step to the side if you get Consuming Flames.
+* **Blue** spread more than five yards apart. Heal frozen players before ranged DPS break their ice blocks. Keep clear of Shatter.
+* **Green** burn the pack during the 15 seconds of Debilitating Slime. If nine are loose below 30% boss health, bot DPS hold boss damage for green. Give them time to clear the pack before pushing through 25%.
+* **Final phase** turn Maloriak toward the wall and sidestep Magma Jets. The off-tank picks up the Prime Subjects with damage. Spread out, dodge Absolute Zero, heal through Acid Nova and use raid haste to finish Maloriak.
+
+See the [Wowhead Maloriak strategy guide](https://www.wowhead.com/cata/guide/raids/blackwing-descent/maloriak-strategy) for the encounter mechanics.
+
 ## Installation
 
 Supported platforms are Ubuntu, Windows, and macOS. Other Linux distributions may work, but may not receive support.
