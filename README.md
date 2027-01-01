@@ -134,6 +134,17 @@ Use `.playerbots raid t11 n dps 10` or choose another role and size. Clear the r
 
 See the [Wowhead Maloriak strategy guide](https://www.wowhead.com/cata/guide/raids/blackwing-descent/maloriak-strategy) for the encounter mechanics.
 
+### Atramedes on normal difficulty
+
+Use `.playerbots raid t11 n dps 10` or choose another role and size. Clear both groups of dwarven spirits, summon the raid inside the room with `/raid summon` and keep `stay` off. Ring the Ancient Bell to summon Atramedes. With `AiPlayerbot.ApplyInstanceStrategies` enabled, the bots react when you engage him.
+
+* **Ground** tank Atramedes in the circular arena near the entrance. Melee group behind him near maximum reach. Ranged players spread around the room. Sidestep Sonar Pulses and run clockwise around the boss if Sonic Breath tracks you.
+* **Gongs** let the assigned bot ring an Ancient Dwarven Shield to interrupt Searing Flame. Bots can also spend a spare shield to prevent Devastation at high Sound. Use the extra damage window during Vertigo.
+* **Air** spread at least six yards apart and move out of Sonar Bombs. If the flame follows you, run along the outer edge. A mobile bot will ring a gong to draw the flame away. If you ring one yourself, start running immediately because the flame will chase you next.
+* **Landing** avoid the remaining fire and regroup around the boss. The shields are shared across all phases and each can be used once.
+
+See the [Wowhead Atramedes strategy guide](https://www.wowhead.com/cata/guide/raids/blackwing-descent/atramedes-strategy) for the encounter mechanics.
+
 ## Installation
 
 Supported platforms are Ubuntu, Windows, and macOS. Other Linux distributions may work, but may not receive support.

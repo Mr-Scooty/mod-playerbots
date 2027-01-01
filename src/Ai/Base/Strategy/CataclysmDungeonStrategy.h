@@ -110,6 +110,7 @@ Tactic HandleMagmaw(PlayerbotAI* ai);
 Tactic HandleOmnotron(PlayerbotAI* ai);
 bool CheckOmnotronTargets(PlayerbotAI* ai);
 bool BlockOmnotronAttack(Player* bot, Action* action);
+Tactic HandleAtramedes(PlayerbotAI* ai);
 Tactic HandleMaloriak(PlayerbotAI* ai);
 bool BlockMaloriakAction(Action* action);
 Tactic HandleFourWinds(PlayerbotAI* ai);

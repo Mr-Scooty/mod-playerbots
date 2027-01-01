@@ -87,6 +87,8 @@ DungeonHandler GetDungeonHandler(Player* bot)
                         return HandleMagmaw;
                     if (raid->GetBossState(1) == IN_PROGRESS)
                         return HandleOmnotron;
+                    if (raid->GetBossState(3) == IN_PROGRESS)
+                        return HandleAtramedes;
                     if (raid->GetBossState(4) == IN_PROGRESS)
                         return HandleMaloriak;
                 }
@@ -266,7 +268,7 @@ Tactic ChooseTactic(PlayerbotAI* ai)
     }
 
     Tactic tactic = handler(ai);
-    if (tactic.response != Response::None || handler == HandleMagmaw || handler == HandleOmnotron || handler == HandleMaloriak)
+    if (tactic.response != Response::None || bot->GetMapId() == 669)
         return tactic;
     if (!bot->IsInCombat())
     {
