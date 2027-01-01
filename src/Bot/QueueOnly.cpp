@@ -3,6 +3,7 @@
  * and/or modify it under version 3 of the License, or (at your option), any later version.
  */
 
+#include "QueueOnly.h"
 #include "RandomPlayerbotMgr.h"
 
 #include "ArenaTeam.h"
@@ -27,6 +28,49 @@
 #include <algorithm>
 #include <array>
 
+// Isolated queue bots cannot run back or process chat at the graveyard.
+// The party's assigned dungeon can also be outside the original heroic pool.
+bool QueueOnly::ReturnToDungeon(Player* bot, Player* requester)
+{
+    Group* group = bot->GetGroup();
+    if (!bot->GetSession()->IsQueueOnlyBot() || !bot->GetPhaseShift().IsIsolated() || !group ||
+        !group->isLFGGroup() || sLFGMgr->GetState(bot->GetGUID()) != lfg::LFG_STATE_DUNGEON)
+        return false;
+
+    lfg::LFGDungeonData const* dungeon = sLFGMgr->GetLFGDungeon(sLFGMgr->GetDungeon(group->GetGUID()));
+    if (!dungeon || dungeon->IsRaid())
+        return false;
+
+    // A bot can already have been revived outside. In either case require
+    // its body in the exact instance before sending it through the entrance.
+    if (!bot->IsAlive() && (!bot->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_GHOST) ||
+                            bot->GetCorpseLocation().GetMapId() != dungeon->map))
+        return false;
+
+    InstanceSave* save = bot->GetInstanceSave(dungeon->map, false);
+    if (!save)
+        return false;
+
+    for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+    {
+        Player* member = ref->GetSource();
+        if (!member || (requester && member != requester) || member->GetSession()->IsBot() ||
+            !member->IsInWorld() || member->IsBeingTeleported() ||
+            !member->IsAlive() || member->IsInCombat() || member->GetMapId() != dungeon->map ||
+            member->GetInstanceId() != save->GetInstanceId())
+            continue;
+
+        if (!member->GetMap()->IsNonRaidDungeon() || !member->GetMap()->GetCorpseByPlayer(bot->GetGUID()))
+            return false;
+
+        if (bot->IsBeingTeleported())
+            return bot->IsBeingTeleportedFar() && bot->GetTeleportDest().GetMapId() == dungeon->map;
+
+        return bot->IsInWorld() && bot->TeleportTo(dungeon->map, dungeon->x, dungeon->y, dungeon->z, dungeon->o);
+    }
+    return false;
+}
+
 namespace
 {
 using namespace lfg;
@@ -40,37 +84,6 @@ Player* FirstHumanMember(Group* group)
             if (!member->GetSession()->IsBot())
                 return member;
     return nullptr;
-}
-
-// Queue-only bots have no outdoor AI to run from the graveyard. Once a
-// player has returned to the same instance, bring released ghosts through
-// the entrance. TeleportTo checks encounter locks and the normal worldport
-// acknowledgement revives the ghost and converts its corpse to bones.
-void ReturnDungeonGhost(Player* bot, Group* group)
-{
-    if (!bot->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_GHOST) || !bot->GetPhaseShift().IsIsolated() || !group->isLFGGroup())
-        return;
-
-    LFGDungeonData const* dungeon = sLFGMgr->GetLFGDungeon(sLFGMgr->GetDungeon(group->GetGUID()));
-    if (!dungeon || !dungeon->IsCataclysmHeroic() || bot->GetCorpseLocation().GetMapId() != dungeon->map)
-        return;
-
-    InstanceSave* save = bot->GetInstanceSave(dungeon->map, false);
-    if (!save)
-        return;
-
-    for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
-    {
-        Player* member = ref->GetSource();
-        if (!member || member->GetSession()->IsBot() || !member->IsInWorld() || member->IsBeingTeleported() ||
-            !member->IsAlive() || member->IsInCombat() || member->GetMapId() != dungeon->map ||
-            member->GetInstanceId() != save->GetInstanceId())
-            continue;
-
-        if (member->GetMap()->GetCorpseByPlayer(bot->GetGUID()))
-            bot->TeleportTo(dungeon->map, dungeon->x, dungeon->y, dungeon->z, dungeon->o);
-        return;
-    }
 }
 
 // Linked players disappear on logout. The Dungeon Finder roster still contains
@@ -458,7 +471,7 @@ void RandomPlayerbotMgr::UpdateQueueBots(uint32 limit)
                 if (state == LFG_STATE_ROLECHECK)
                     sLFGMgr->UpdateRoleCheck(group->GetGUID(), guid, LfgJoinAction(GET_PLAYERBOT_AI(bot)).GetRoles());
                 else if (state == LFG_STATE_DUNGEON)
-                    ReturnDungeonGhost(bot, group);
+                    QueueOnly::ReturnToDungeon(bot);
                 continue;
             }
             if (HasOfflineDungeonPlayer(group))

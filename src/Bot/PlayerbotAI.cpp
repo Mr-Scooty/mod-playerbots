@@ -53,6 +53,7 @@
 #include "PlayerbotGuildMgr.h"
 #include "Playerbots.h"
 #include "PositionValue.h"
+#include "QueueOnly.h"
 #include "RBAC.h"
 #include "RandomPlayerbotMgr.h"
 #include "SayAction.h"
@@ -849,7 +850,14 @@ void PlayerbotAI::HandleTeleportAck()
             // An isolated queue bot can still have its idle outdoor activity
             // cached at the entrance. Don't add a passive wait to the worldport.
             if (bot->GetMap()->IsNonRaidDungeon())
+            {
+                // Entering alive converts the body to bones in Map::AddPlayerToMap.
+                // Clear the old corpse location so the next release can create a new one.
+                if (bot->IsAlive() && bot->GetCorpseLocation().GetMapId() == bot->GetMapId())
+                    bot->SpawnCorpseBones(false);
+
                 AllowActivity(ALL_ACTIVITY, true);
+            }
 
             ResetStrategies(false);
         }
@@ -1013,8 +1021,30 @@ bool PlayerbotAI::IsAllowedCommand(std::string const text)
 
 void PlayerbotAI::HandleCommand(uint32 type, std::string const text, Player* fromPlayer)
 {
-    if (!bot || bot->GetPhaseShift().IsIsolated())
+    if (!bot)
         return;
+
+    if (bot->GetPhaseShift().IsIsolated())
+    {
+        // Party chat can arrive before the next queue update or during the
+        // return transfer. Run the normal command checks on the first update
+        // inside the instance. Never retain the sender's pointer across maps.
+        if ((type == CHAT_MSG_PARTY || type == CHAT_MSG_PARTY_LEADER) && fromPlayer && fromPlayer == master &&
+            text == sPlayerbotAIConfig.commandPrefix + "summon" && QueueOnly::ReturnToDungeon(bot, fromPlayer))
+        {
+            bot->m_Events.AddEventAtOffset([player = bot, sender = fromPlayer->GetGUID(), type, text]()
+            {
+                if (!player->IsInWorld() || player->IsBeingTeleported() || !player->GetMap()->IsNonRaidDungeon())
+                    return;
+
+                Player* owner = player->GetMap()->GetPlayer(sender);
+                PlayerbotAI* ai = GET_PLAYERBOT_AI(player);
+                if (owner && ai && owner == ai->GetMaster() && owner->GetGroup() && owner->GetGroup() == player->GetGroup())
+                    ai->HandleCommand(type, text, owner);
+            }, Milliseconds(0));
+        }
+        return;
+    }
 
     if (!GetSecurity()->CheckLevelFor(PLAYERBOT_SECURITY_INVITE, type != CHAT_MSG_WHISPER, fromPlayer))
         return;
