@@ -13,6 +13,7 @@
 #include "LFG.h"
 #include "Map.h"
 #include "MotionMaster.h"
+#include "PathGenerator.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
@@ -58,6 +59,7 @@ enum Spells : uint32
 
 Position const Arena = { 130.0f, -225.0f, 75.5f };
 Position const TankSpot = { 108.5f, -225.0f, 75.5f };
+constexpr float ArenaRadius = 51.0f;
 constexpr float Pi = float(M_PI);
 
 Position Offset(Position const& source, float angle, float range)
@@ -67,7 +69,7 @@ Position Offset(Position const& source, float angle, float range)
 
 struct ArenaState
 {
-    Creature* breath = nullptr;
+    Unit* breathTarget = nullptr;
     Creature* flame = nullptr;
     Unit* chased = nullptr;
     std::vector<Creature*> shields;
@@ -118,7 +120,8 @@ struct ArenaState
                     break;
                 }
                 case TrackingFlames:
-                    breath = unit;
+                    if (TempSummon* tracking = unit->ToTempSummon())
+                        breathTarget = tracking->GetSummoner();
                     break;
                 case ReverberatingFlame:
                     flame = unit;
@@ -260,13 +263,42 @@ Tactic ApproachShield(Player* bot, Creature* shield, ArenaState const& room, boo
         return click;
     }
 
+    // The shields have six yards of reach. Ring them from the
+    // arena floor, clear of the raised bases along the wall.
     float angle = shield->GetAngle(Arena);
-    for (float offset : { 0.0f, 0.9f, -0.9f, 1.5f, -1.5f })
+    for (float offset : { 0.0f, 0.45f, -0.45f, 0.75f, -0.75f })
     {
-        Position point = Offset(*shield, angle + offset, 3.5f);
+        Position point = Offset(*shield, angle + offset, 9.0f);
+        if (point.GetExactDist2d(Arena) > ArenaRadius)
+            continue;
         if (room.Safe(point) && (ring || ClearApproach(*bot, point, room.hazards)))
             if (Tactic move = TakeCover(bot, point, 0.6f); move.response == Response::Move)
                 return move;
+    }
+    return {};
+}
+
+// A gong pedestal can block line of sight to every formation
+// point. Let the navmesh find a way back onto the arena floor.
+Tactic LeavePedestal(Player* bot, ArenaState const& room)
+{
+    if (bot->GetExactDist2d(Arena) <= ArenaRadius || bot->IsWithinLOS(Arena.GetPositionX(), Arena.GetPositionY(), Arena.GetPositionZ() + 1.0f))
+        return {};
+
+    float angle = Arena.GetAngle(bot);
+    for (float step : { 0.0f, -0.25f, 0.25f, -0.5f, 0.5f })
+    {
+        Position point = Offset(Arena, angle + step, 44.0f);
+        if (!room.Safe(point))
+            continue;
+        float x = point.GetPositionX(), y = point.GetPositionY();
+        float z = bot->GetMapHeight(x, y, point.GetPositionZ() + 3.0f, true, 10.0f);
+        if (!std::isfinite(z) || std::abs(z - point.GetPositionZ()) > 3.0f)
+            continue;
+
+        PathGenerator path(bot);
+        if (path.CalculatePath(x, y, z) && path.GetPathType() == PATHFIND_NORMAL)
+            return Tactic::Dodge({ x, y, z });
     }
     return {};
 }
@@ -293,26 +325,27 @@ Tactic RunAlongEdge(PlayerbotAI* ai, ArenaState const& room)
                 if (Tactic run = TakeCover(bot, point); run.response == Response::Move)
                     return run;
         }
-    return Avoid(bot, room.hazards, &Arena, 52.0f, 4.0f);
+    return Avoid(bot, room.hazards, &Arena, ArenaRadius, 4.0f);
 }
 
 Tactic MoveForBreath(Player* bot, Creature* boss, ArenaState const& room)
 {
     // The tracking creature starts at its summoner, then follows it.
     // Lead the sweep clockwise and step clear on either side of it.
-    TempSummon* tracking = room.breath ? room.breath->ToTempSummon() : nullptr;
-    bool targeted = tracking && tracking->GetSummonerGUID() == bot->GetGUID();
+    bool targeted = room.breathTarget == bot;
     float angle = boss->GetAngle(bot);
     float delta = std::remainder(angle - boss->GetOrientation(), 2.0f * Pi);
     if (!targeted && (delta > 1.1f || delta < -1.55f))
         return Tactic::Hold();
 
     float direction = targeted || delta < 0.0f ? -1.0f : 1.0f;
-    float radius = targeted ? 15.0f : std::clamp(bot->GetExactDist2d(boss), 18.0f, 33.0f);
+    // Match the runner's turning radius ahead of the sweep. At
+    // ranged distance the same run speed loses ground every tick.
+    float radius = direction < 0.0f ? 15.0f : std::clamp(bot->GetExactDist2d(boss), 18.0f, 33.0f);
     for (float step : { 0.75f, 1.1f, 0.5f })
     {
         Position point = Offset(*boss, angle + direction * step, radius);
-        if (point.GetExactDist2d(Arena) < 51.0f && room.Safe(point))
+        if (point.GetExactDist2d(Arena) < ArenaRadius && room.Safe(point))
             if (Tactic run = TakeCover(bot, point); run.response == Response::Move)
                 return run;
     }
@@ -346,7 +379,7 @@ Tactic MeleePosition(Player* bot, Creature* boss, Assignment const& raid, ArenaS
         if (dodge && step == 0.0f)
             continue;
         Position point = Offset(*boss, angle + step, radius);
-        if (point.GetExactDist2d(Arena) > 51.0f)
+        if (point.GetExactDist2d(Arena) > ArenaRadius)
             continue;
         if (dodge)
         {
@@ -396,14 +429,19 @@ Tactic HandleAtramedes(PlayerbotAI* ai)
     bool const air = boss->AI()->GetData(InAir);
     ObjectGuid previous = air ? boss->AI()->GetGUID(LastShieldUser) : ObjectGuid::Empty;
     ArenaState room(boss);
-    Assignment raid(bot, air, room.chased, previous);
+    uint32 const cast = Casting(boss);
+    bool const breath = !air && (cast == SonicBreath || (room.breathTarget && cast == SonicTarget));
+    Unit* runner = breath ? room.breathTarget : room.chased;
+    Assignment raid(bot, air, runner, previous);
     bool const tank = bot == raid.tank;
     bool const healer = IsHealer(bot);
-    uint32 const cast = Casting(boss);
     bool const vertigo = EncounterAura(boss, Vertigo);
     Creature* shield = bot == raid.keeper ? ChooseShield(bot, room) : nullptr;
+    // One Sonic Breath tick adds 20 Sound. Intervene before a
+    // player can go straight from 80 to Devastation.
+    bool const emergency = raid.highestSound >= (breath ? 80 : 90) && room.shields.size() > 3;
     bool ring = shield && (air ? RedirectFlame(boss, room, raid, previous) :
-        !vertigo && (cast == SearingFlame || (raid.highestSound >= 90 && room.shields.size() > 3)));
+        !vertigo && (cast == SearingFlame || emergency));
 
     // Start running as soon as the gong is struck. Don't wait for
     // the flame to reach it and start following the new target.
@@ -415,7 +453,9 @@ Tactic HandleAtramedes(PlayerbotAI* ai)
         if (Tactic use = ApproachShield(bot, shield, room, true); use.response != Response::None)
             return use;
 
-    bool breath = !air && (cast == SonicBreath || (room.breath && cast == SonicTarget));
+    if (Tactic exit = LeavePedestal(bot, room); exit.response == Response::Move)
+        return exit;
+
     if (breath)
         if (Tactic run = MoveForBreath(bot, boss, room); run.response == Response::Move)
             return run;
@@ -430,7 +470,7 @@ Tactic HandleAtramedes(PlayerbotAI* ai)
             return side;
 
     if (!room.Safe(*bot))
-        if (Tactic escape = Avoid(bot, room.hazards, &Arena, 54.0f, 4.0f); escape.response == Response::Move)
+        if (Tactic escape = Avoid(bot, room.hazards, &Arena, ArenaRadius, 4.0f); escape.response == Response::Move)
             return escape;
 
     if (tank && !air && !boss->HasReactState(REACT_PASSIVE) && !breath && !vertigo && boss->GetVictim() != bot)
@@ -456,9 +496,6 @@ Tactic HandleAtramedes(PlayerbotAI* ai)
     // for the faster airborne pursuit.
     if (bot->HasAura(64127) || bot->HasAura(64129))
     {
-        Unit* runner = room.chased;
-        if (breath && room.breath && room.breath->ToTempSummon())
-            runner = room.breath->ToTempSummon()->GetSummoner();
         if (runner && !runner->HasAura(6788) && !runner->HasAura(17))
             if (Tactic shieldRunner = CastAvailable(ai, runner, { 17 }); shieldRunner.response == Response::Cast)
                 return shieldRunner;
