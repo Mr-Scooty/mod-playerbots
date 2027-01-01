@@ -33,6 +33,9 @@ constexpr uint32 Slipstream = 47066;
 constexpr uint32 EyeOfTheStorm = 82724;
 constexpr uint32 LightningRod = 89668;
 constexpr uint32 LightningRodActive = 89666;
+constexpr uint32 SoothingBreeze = 46246;
+constexpr uint32 IcePatch = 46186;
+constexpr uint32 RavenousCreeper = 45812;
 
 Position const Platforms[] =
 {
@@ -110,6 +113,47 @@ Tactic Cross(Player* bot, InstanceScript* raid, Platform from, Platform to)
     return Tactic::Hold();
 }
 
+// Anshal can still melee a player standing outside the ten-yard field.
+// Finish the pull a full melee reach past the rim, including when the
+// field was dropped on a Creeper that is following the tank.
+Tactic PullClear(Player* tank, Creature* boss, Platform island, std::vector<Hazard> const& fields)
+{
+    for (Hazard const& field : fields)
+    {
+        auto covered = [&](Unit const* unit)
+        {
+            return unit->GetVictim() == tank && unit->GetExactDist2d(field.center) < field.radius;
+        };
+        if (!covered(boss) && (island != West || std::none_of(tank->getAttackers().begin(), tank->getAttackers().end(),
+            [&](Unit const* attacker) { return attacker->GetEntry() == RavenousCreeper && covered(attacker); })))
+            continue;
+
+        float const reach = boss->GetMeleeRange(tank);
+        float const distance = field.radius + reach + 2.0f;
+        if (tank->GetExactDist2d(field.center) >= distance - 0.5f)
+            return Tactic::Hold();
+
+        // Prefer running straight out. Turn towards the interior when the
+        // direct exit would run onto a launching pad or through a second patch.
+        float const start = field.center.GetAngle(tank);
+        for (int i = 0; i < 16; ++i)
+        {
+            float angle = start + (i % 2 ? (i + 1) / 2 : -i / 2) * float(M_PI) / 8.0f;
+            Position point(field.center.GetPositionX() + distance * std::cos(angle),
+                field.center.GetPositionY() + distance * std::sin(angle), Platforms[island].GetPositionZ());
+            if (point.GetExactDist2d(Platforms[island]) > 40.0f ||
+                std::any_of(fields.begin(), fields.end(), [&](Hazard const& other)
+                {
+                    return &other != &field && point.GetExactDist2d(other.center) < other.radius + reach;
+                }))
+                continue;
+
+            return Tactic::Dodge(point);
+        }
+    }
+    return {};
+}
+
 Tactic Council(PlayerbotAI* ai, Player* leader, InstanceScript* raid)
 {
     Player* bot = ai->GetBot();
@@ -141,17 +185,31 @@ Tactic Council(PlayerbotAI* ai, Player* leader, InstanceScript* raid)
         return Tactic::Hold();
 
     std::vector<Hazard> hazards;
-    if (current == West)
-        AddHazards(bot, hazards, 46246, 11.0f); // Soothing Breeze
-    else if (current == North)
-        AddHazards(bot, hazards, 46186, 8.0f);  // Ice Patch
+    if (current == West || current == North)
+    {
+        // Include patches under the boss even if the tank is already safe.
+        std::vector<Creature*> fields;
+        bot->GetCreatureListWithEntryInGrid(fields, current == West ? SoothingBreeze : IcePatch, 125.0f);
+        for (Creature* field : fields)
+            if (field->IsAlive() && field->GetExactDist2d(Platforms[current]) < 65.0f)
+                hazards.push_back({ field->GetPosition(), 11.5f });
+
+        if (IsTank(bot))
+        {
+            if (boss->GetVictim() && boss->GetVictim() != bot)
+                if (Tactic taunt = CastAvailable(ai, boss, { 355, 6795, 62124, 56222 }); taunt.response != Response::None)
+                    return taunt;
+            if (Tactic pull = PullClear(bot, boss, current, hazards); pull.response != Response::None)
+                return pull;
+        }
+    }
     else
         AddHazards(bot, hazards, 46207, 6.0f);  // Tornado
 
     if (Tactic avoid = Avoid(bot, hazards, &Platforms[current], 57.0f, 4.0f); avoid.response != Response::None)
         return avoid;
 
-    if (bot->GetExactDist2d(Platforms[current]) > 35.0f)
+    if (bot->GetExactDist2d(Platforms[current]) > 41.0f)
     {
         Position point = Platforms[current];
         float angle = point.GetAngle(bot);
@@ -163,10 +221,9 @@ Tactic Council(PlayerbotAI* ai, Player* leader, InstanceScript* raid)
     if (IsHealer(bot))
         return Tactic::Hold();
 
-    if (current == West)
-        if (Creature* creeper = FindEnemy(bot, 45812, 45.0f))
-            if (!IsTank(bot) || boss->GetVictim() == bot)
-                return Tactic::Focus(creeper);
+    if (current == West && !IsTank(bot) && PlayerbotAI::IsRanged(bot, true))
+        if (Creature* creeper = FindEnemy(bot, RavenousCreeper, 50.0f))
+            return Tactic::Focus(creeper);
 
     return Tactic::Focus(boss);
 }
