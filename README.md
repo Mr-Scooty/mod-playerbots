@@ -178,6 +178,17 @@ Use `.playerbots raid t11 n dps 10` or choose your role and a size of 10 or 25. 
 
 See the [Wowhead Halfus strategy guide](https://www.wowhead.com/cata/guide/raids/the-bastion-of-twilight/halfus-wyrmbreaker-strategy) for the encounter mechanics.
 
+### Valiona and Theralion on normal difficulty
+
+Use your existing Halfus group or create a raid with `.playerbots raid t11 n dps 10` or `.playerbots raid t11 n dps 25`. Clear the approach and use `/raid summon` in the centre of the hall. Keep `stay` off and `AiPlayerbot.ApplyInstanceStrategies` enabled. Pull either dragon to begin.
+
+* **Tank** the grounded dragon in the middle. Only one tank is needed on normal. A second bot tank joins the melee group and can take over if the main tank dies or enters the Twilight Realm.
+* **Valiona on the ground** means spreading out for Twilight Blast. Bring Blackout to the group behind Valiona. Wait until everyone is close before dispelling or healing through the absorb. Get behind her when she turns to cast Devouring Flames. Leave the swirling Dazzling Destruction circles immediately.
+* **Theralion on the ground** means moving out of Fabulous Flames and sharing Twilight Meteorite behind him. If you get Engulfing Magic, move more than ten yards from allies before casting. If also marked for Meteorite, stop casting while sharing the hit.
+* **Deep Breath** warnings name the dangerous lane relative to the entrance and exit doors. Move clear of that lane and avoid the remaining flames. If shifted into the Twilight Realm, use a Collapsing Twilight Portal to return.
+
+See the [Wowhead Valiona and Theralion strategy guide](https://www.wowhead.com/cata/guide/raids/the-bastion-of-twilight/valiona-theralion-strategy) for the encounter mechanics.
+
 ## Installation
 
 Supported platforms are Ubuntu, Windows, and macOS. Other Linux distributions may work, but may not receive support.

@@ -124,6 +124,8 @@ Tactic HandleHalfus(PlayerbotAI* ai);
 bool CheckHalfusInterrupt(PlayerbotAI* ai);
 bool BlockHalfusAction(Action* action, Tactic const& tactic);
 bool OpenWhelpCage(Player* bot, GameObject* cage);
+Tactic HandleValionaTheralion(PlayerbotAI* ai);
+bool BlockValionaTheralionAction(Player* bot, Action* action, Tactic const& tactic);
 Tactic HandleFourWinds(PlayerbotAI* ai);
 bool RideWind(PlayerbotAI* ai, Position const& destination);
 Tactic HandleEndTime(PlayerbotAI* ai);
@@ -182,6 +184,15 @@ struct HalfusPull
     std::vector<Fireball> fireballs;
 };
 
+struct TwilightPull
+{
+    ObjectGuid valiona;
+    uint32 instance = 0;
+    int8 announcedLane = -1;
+    ObjectGuid meteorite;
+    std::chrono::steady_clock::time_point impact;
+};
+
 class EncounterTrigger : public Trigger
 {
 public:
@@ -192,6 +203,7 @@ public:
     ChimaeronTransition& GetChimaeronTransition() { return _transition; }
     NefarianPull& GetNefarianPull() { return _nefarian; }
     HalfusPull& GetHalfusPull(Creature* boss);
+    TwilightPull& GetTwilightPull() { return _twilight; }
     void WarnOfGroundImpact(ObjectGuid caster, Position const& dest, Milliseconds delay);
     Position const* PendingGroundImpact(ObjectGuid caster) const;
 
@@ -201,6 +213,7 @@ private:
     ChimaeronTransition _transition;
     NefarianPull _nefarian;
     HalfusPull _halfus;
+    TwilightPull _twilight;
     ObjectGuid _impactCaster;
     Position _impact;
     std::chrono::steady_clock::time_point _impactTime;

@@ -108,9 +108,13 @@ DungeonHandler GetDungeonHandler(Player* bot)
         case 671:
             if (!bot->GetMap()->IsHeroic())
                 if (InstanceScript* raid = bot->GetInstanceScript())
+                {
+                    if (raid->GetBossState(1) == IN_PROGRESS)
+                        return HandleValionaTheralion;
                     if (raid->GetBossState(0) == IN_PROGRESS ||
                         (!bot->IsInCombat() && raid->GetBossState(0) == NOT_STARTED && bot->IsInDist2d(-320.0f, -665.0f, 65.0f)))
                         return HandleHalfus;
+                }
             return nullptr;
         case 754:
             return bot->GetMap()->IsHeroic() ? nullptr : HandleFourWinds;
@@ -430,6 +434,8 @@ public:
         if (raid && handler == HandleNefarian && BlockNefarianAction(bot, action, tactic))
             return 0.0f;
         if (raid && handler == HandleHalfus && BlockHalfusAction(action, tactic))
+            return 0.0f;
+        if (raid && handler == HandleValionaTheralion && BlockValionaTheralionAction(bot, action, tactic))
             return 0.0f;
         if (tactic.response == Response::PauseDamage &&
             (dynamic_cast<AttackAction*>(action) || dynamic_cast<CastSpellAction*>(action)))
@@ -1060,7 +1066,7 @@ bool EncounterAction::Execute(Event /*event*/)
             if (Unit* caster = botAI->GetUnit(tactic.target))
             {
                 DungeonHandler handler = GetDungeonHandler(bot);
-                if ((handler == HandleNefarian || handler == HandleHalfus) &&
+                if ((handler == HandleNefarian || handler == HandleHalfus || handler == HandleValionaTheralion) &&
                     bot->IsHostileTo(caster) && !bot->HasInArc(float(M_PI), caster))
                 {
                     // Turn for instant shots while preserving the kiting spline.
