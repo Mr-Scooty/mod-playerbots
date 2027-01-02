@@ -429,39 +429,6 @@ Tactic Heal(PlayerbotAI* ai, Raid const& raid, Creature* boss, bool burn)
     return {};
 }
 
-Tactic Drive(PlayerbotAI* ai, Creature* target)
-{
-    // Use direct damage while turning. Long dots and cleaving both feet
-    // keep the gauge moving in the old direction after a switch.
-    Player* bot = ai->GetBot();
-    switch (bot->getClass())
-    {
-        case CLASS_ROGUE:
-            if (bot->GetComboTarget() == target->GetGUID() && bot->GetComboPoints() >= 4)
-                return CastAvailable(ai, target, { 2098 });
-            return CastAvailable(ai, target, { 1329, 1752 });
-        case CLASS_WARRIOR:
-            return CastAvailable(ai, target, { 23922, 6572, 12294, 23881, 20243 });
-        case CLASS_PALADIN:
-            return CastAvailable(ai, target, { 53600, 85256, 35395, 20271 });
-        case CLASS_MAGE:
-            if (bot->HasAura(48108))
-                return CastAvailable(ai, target, { 92315 });
-            if (bot->GetPower(POWER_MANA) > bot->GetMaxPower(POWER_MANA) * 3 / 4)
-                return CastAvailable(ai, target, { 30451 });
-            break;
-        case CLASS_HUNTER:
-            if (bot->GetPower(POWER_FOCUS) >= 50 || bot->HasAura(82926))
-                return CastAvailable(ai, target, { 53209, 19434, 3044 });
-            return CastAvailable(ai, target, { 56641, 77767 });
-        case CLASS_WARLOCK:
-            if (!target->HasAura(348, bot->GetGUID()))
-                return CastAvailable(ai, target, { 348 });
-            return CastAvailable(ai, target, { 17962, 50796, 29722, 686 });
-    }
-    return {};
-}
-
 Tactic Formation(Player* bot, Platform const& field, Creature* boss, Creature* target, bool ranged, bool burn)
 {
     if (burn)
@@ -648,7 +615,7 @@ Tactic HandleLordRhyolith(PlayerbotAI* ai)
             return cleave;
     }
     else if (target != field.urgent && (!raid.atRange || !bot->isMoving()))
-        if (Tactic drive = Drive(ai, target); drive.response == Response::Cast)
+        if (Tactic drive = DirectDamage(ai, target); drive.response == Response::Cast)
             return drive;
 
     return Tactic::Focus(target);

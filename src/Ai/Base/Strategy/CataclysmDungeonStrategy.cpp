@@ -124,6 +124,8 @@ DungeonHandler GetDungeonHandler(Player* bot)
             if (!bot->GetMap()->IsHeroic())
                 if (InstanceScript* raid = bot->GetInstanceScript())
                 {
+                    if (raid->GetBossState(0) == IN_PROGRESS)
+                        return HandleBethtilac;
                     if (raid->GetBossState(1) == IN_PROGRESS)
                         return HandleLordRhyolith;
                     if (raid->GetBossState(2) == IN_PROGRESS)
@@ -279,7 +281,7 @@ Tactic ChooseTactic(PlayerbotAI* ai)
     Player* bot = ai->GetBot();
     if (!bot->IsAlive() || !bot->IsInWorld() || !bot->GetGroup() || bot->IsBeingTeleported() ||
         (bot->GetVehicle() && bot->GetMapId() != 755 && bot->GetMapId() != 670 && bot->GetMapId() != 36 &&
-         bot->GetMapId() != 754 && bot->GetMapId() != 669))
+         bot->GetMapId() != 754 && bot->GetMapId() != 669 && GetDungeonHandler(bot) != HandleBethtilac))
         return {};
 
     DungeonHandler handler = GetDungeonHandler(bot);
@@ -458,6 +460,8 @@ public:
         if (raid && handler == HandleShannox && BlockShannoxAction(bot, action, tactic))
             return 0.0f;
         if (raid && handler == HandleLordRhyolith && BlockRhyolithAction(bot, action, tactic))
+            return 0.0f;
+        if (raid && handler == HandleBethtilac && BlockBethtilacAction(bot, action, tactic))
             return 0.0f;
         if (tactic.response == Response::PauseDamage &&
             (dynamic_cast<AttackAction*>(action) || dynamic_cast<CastSpellAction*>(action)))
@@ -731,6 +735,38 @@ Tactic BurstDamage(PlayerbotAI* ai, Creature* boss)
     if (PlayerbotAI::IsRanged(bot) && bot->IsWithinDistInMap(boss, 35.0f))
         return CastAvailable(ai, bot, { 12472, 12042, 3045 }); // Icy Veins, Arcane Power, Rapid Fire
 
+    return {};
+}
+
+Tactic DirectDamage(PlayerbotAI* ai, Creature* target)
+{
+    // Prioritise the assigned target during a short damage window or a switch.
+    Player* bot = ai->GetBot();
+    switch (bot->getClass())
+    {
+        case CLASS_ROGUE:
+            if (bot->GetComboTarget() == target->GetGUID() && bot->GetComboPoints() >= 4)
+                return CastAvailable(ai, target, { 2098 });
+            return CastAvailable(ai, target, { 1329, 1752 });
+        case CLASS_WARRIOR:
+            return CastAvailable(ai, target, { 23922, 6572, 12294, 23881, 20243 });
+        case CLASS_PALADIN:
+            return CastAvailable(ai, target, { 53600, 85256, 35395, 20271 });
+        case CLASS_MAGE:
+            if (bot->HasAura(48108))
+                return CastAvailable(ai, target, { 92315 });
+            if (bot->GetPower(POWER_MANA) > bot->GetMaxPower(POWER_MANA) * 3 / 4)
+                return CastAvailable(ai, target, { 30451 });
+            break;
+        case CLASS_HUNTER:
+            if (bot->GetPower(POWER_FOCUS) >= 50 || bot->HasAura(82926))
+                return CastAvailable(ai, target, { 53209, 19434, 3044 });
+            return CastAvailable(ai, target, { 56641, 77767 });
+        case CLASS_WARLOCK:
+            if (!target->HasAura(348, bot->GetGUID()))
+                return CastAvailable(ai, target, { 348 });
+            return CastAvailable(ai, target, { 17962, 50796, 29722, 686 });
+    }
     return {};
 }
 
@@ -1116,7 +1152,7 @@ bool EncounterAction::Execute(Event /*event*/)
                 DungeonHandler handler = GetDungeonHandler(bot);
                 if ((handler == HandleNefarian || handler == HandleHalfus ||
                     handler == HandleValionaTheralion || handler == HandleAscendantCouncil || handler == HandleChogall ||
-                    handler == HandleShannox || handler == HandleLordRhyolith) &&
+                    handler == HandleShannox || handler == HandleLordRhyolith || handler == HandleBethtilac) &&
                     bot->IsHostileTo(caster) && !bot->HasInArc(float(M_PI), caster))
                 {
                     // Turn for instant shots while preserving the kiting spline.
@@ -1132,6 +1168,8 @@ bool EncounterAction::Execute(Event /*event*/)
         {
             if (GetDungeonHandler(bot) == HandleNefarian)
                 return MoveOnBlackwingElevator(botAI, tactic);
+            if (GetDungeonHandler(bot) == HandleBethtilac)
+                return MoveOnCinderweb(botAI, tactic);
 
             if (!botAI->CanMove() || botAI->HasStrategy("stay", BOT_STATE_COMBAT) ||
                 bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE)
@@ -1186,6 +1224,8 @@ bool EncounterAction::Execute(Event /*event*/)
         {
             if (GetDungeonHandler(bot) == HandleNefarian)
                 return MoveOnBlackwingElevator(botAI, tactic);
+            if (GetDungeonHandler(bot) == HandleBethtilac && bot->GetPositionZ() >= 87.0f)
+                return MoveOnCinderweb(botAI, tactic);
 
             if (MovingToSafety(bot, context, tactic) || !botAI->CanMove() || botAI->HasStrategy("stay", BOT_STATE_COMBAT))
                 return false;

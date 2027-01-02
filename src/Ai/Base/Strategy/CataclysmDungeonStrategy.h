@@ -89,6 +89,7 @@ Tactic HandleSwarm(PlayerbotAI* ai, uint32 nearby, Player* ally);
 Tactic HealFocusedTarget(PlayerbotAI* ai, Player* tank, bool heavyDamage);
 Tactic PartyHaste(PlayerbotAI* ai);
 Tactic BurstDamage(PlayerbotAI* ai, Creature* boss);
+Tactic DirectDamage(PlayerbotAI* ai, Creature* target);
 Tactic TankCooldown(PlayerbotAI* ai, bool major);
 Tactic DispelAlly(PlayerbotAI* ai, Player* target);
 Tactic DispelBossAura(PlayerbotAI* ai, Creature* boss, std::initializer_list<uint32> auras,
@@ -137,6 +138,9 @@ Tactic HandleShannox(PlayerbotAI* ai);
 bool BlockShannoxAction(Player* bot, Action* action, Tactic const& tactic);
 Tactic HandleLordRhyolith(PlayerbotAI* ai);
 bool BlockRhyolithAction(Player* bot, Action* action, Tactic const& tactic);
+Tactic HandleBethtilac(PlayerbotAI* ai);
+bool BlockBethtilacAction(Player* bot, Action* action, Tactic const& tactic);
+bool MoveOnCinderweb(PlayerbotAI* ai, Tactic const& tactic);
 Tactic HandleFourWinds(PlayerbotAI* ai);
 bool RideWind(PlayerbotAI* ai, Position const& destination);
 Tactic HandleEndTime(PlayerbotAI* ai);
@@ -244,6 +248,15 @@ struct RhyolithCall
     std::chrono::steady_clock::time_point next;
 };
 
+struct BethtilacPull
+{
+    ObjectGuid boss;
+    uint32 instance = 0;
+    ObjectGuid relieved;
+    std::chrono::steady_clock::time_point resume;
+    bool warned = false;
+};
+
 class EncounterTrigger : public Trigger
 {
 public:
@@ -259,6 +272,7 @@ public:
     ChogallPull& GetChogallPull() { return _chogall; }
     ShannoxPull& GetShannoxPull() { return _shannox; }
     RhyolithCall& GetRhyolithCall() { return _rhyolith; }
+    BethtilacPull& GetBethtilacPull() { return _bethtilac; }
     void WarnOfGroundImpact(ObjectGuid caster, Position const& dest, Milliseconds delay);
     Position const* PendingGroundImpact(ObjectGuid caster) const;
 
@@ -273,6 +287,7 @@ private:
     ChogallPull _chogall;
     ShannoxPull _shannox;
     RhyolithCall _rhyolith;
+    BethtilacPull _bethtilac;
     ObjectGuid _impactCaster;
     Position _impact;
     std::chrono::steady_clock::time_point _impactTime;
