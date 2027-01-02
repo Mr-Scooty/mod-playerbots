@@ -304,6 +304,10 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
          CataclysmDungeons::CheckChogallInterrupt(this)))
         return;
 
+    if (bot->GetMapId() == 720 && sPlayerbotAIConfig.applyInstanceStrategies && bot->IsInCombat() &&
+        HasStrategy("cataclysm dungeons", BOT_STATE_COMBAT) && CataclysmDungeons::CheckAlysrazorInterrupt(this))
+        return;
+
     // A pending spell delays the next AI update until cast completion. Allow
     // the encounter strategy to react while there is still time to get clear.
     if (sPlayerbotAIConfig.applyInstanceStrategies && bot->IsInCombat() && bot->IsNonMeleeSpellCast(false, false, true) &&
@@ -3746,7 +3750,9 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget)
     // aiObjectContext->GetValue<LastMovement&>("last movement")->Get().Set(nullptr);
     // aiObjectContext->GetValue<time_t>("stay time")->Set(0);
 
-    if (bot->IsFlying() || bot->HasUnitState(UNIT_STATE_IN_FLIGHT))
+    // Wings of Flame permits normal combat in the air over Alysrazor's arena.
+    bool const wings = bot->GetMapId() == 720 && !bot->GetMap()->IsHeroic() && bot->HasAura(98619);
+    if (bot->HasUnitState(UNIT_STATE_IN_FLIGHT) || (bot->IsFlying() && !wings))
     {
         // if (!sPlayerbotAIConfig.logInGroupOnly || (bot->GetGroup() && HasRealPlayerMaster()))
         // {

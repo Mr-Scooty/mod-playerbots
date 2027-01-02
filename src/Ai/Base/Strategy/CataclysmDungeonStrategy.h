@@ -141,6 +141,10 @@ bool BlockRhyolithAction(Player* bot, Action* action, Tactic const& tactic);
 Tactic HandleBethtilac(PlayerbotAI* ai);
 bool BlockBethtilacAction(Player* bot, Action* action, Tactic const& tactic);
 bool MoveOnCinderweb(PlayerbotAI* ai, Tactic const& tactic);
+Tactic HandleAlysrazor(PlayerbotAI* ai);
+bool CheckAlysrazorInterrupt(PlayerbotAI* ai);
+bool BlockAlysrazorAction(Player* bot, Action* action);
+bool FlyWithAlysrazor(PlayerbotAI* ai, Position const& destination);
 Tactic HandleFourWinds(PlayerbotAI* ai);
 bool RideWind(PlayerbotAI* ai, Position const& destination);
 Tactic HandleEndTime(PlayerbotAI* ai);
@@ -257,6 +261,18 @@ struct BethtilacPull
     bool warned = false;
 };
 
+struct AlysrazorPull
+{
+    ObjectGuid boss;
+    uint32 instance = 0;
+    std::chrono::steady_clock::time_point vortex;
+    Position shelter;
+    ObjectGuid ring;
+    bool grounded = false;
+    bool landing = false;
+    bool swapped = false;
+};
+
 class EncounterTrigger : public Trigger
 {
 public:
@@ -273,6 +289,7 @@ public:
     ShannoxPull& GetShannoxPull() { return _shannox; }
     RhyolithCall& GetRhyolithCall() { return _rhyolith; }
     BethtilacPull& GetBethtilacPull() { return _bethtilac; }
+    AlysrazorPull& GetAlysrazorPull() { return _alysrazor; }
     void WarnOfGroundImpact(ObjectGuid caster, Position const& dest, Milliseconds delay);
     Position const* PendingGroundImpact(ObjectGuid caster) const;
 
@@ -288,6 +305,7 @@ private:
     ShannoxPull _shannox;
     RhyolithCall _rhyolith;
     BethtilacPull _bethtilac;
+    AlysrazorPull _alysrazor;
     ObjectGuid _impactCaster;
     Position _impact;
     std::chrono::steady_clock::time_point _impactTime;

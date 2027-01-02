@@ -130,6 +130,8 @@ DungeonHandler GetDungeonHandler(Player* bot)
                         return HandleLordRhyolith;
                     if (raid->GetBossState(2) == IN_PROGRESS)
                         return HandleShannox;
+                    if (raid->GetBossState(3) == IN_PROGRESS)
+                        return HandleAlysrazor;
                 }
             return nullptr;
         case 754:
@@ -462,6 +464,8 @@ public:
         if (raid && handler == HandleLordRhyolith && BlockRhyolithAction(bot, action, tactic))
             return 0.0f;
         if (raid && handler == HandleBethtilac && BlockBethtilacAction(bot, action, tactic))
+            return 0.0f;
+        if (raid && handler == HandleAlysrazor && BlockAlysrazorAction(bot, action))
             return 0.0f;
         if (tactic.response == Response::PauseDamage &&
             (dynamic_cast<AttackAction*>(action) || dynamic_cast<CastSpellAction*>(action)))
@@ -1088,6 +1092,8 @@ bool EncounterAction::Execute(Event /*event*/)
     switch (tactic.response)
     {
         case Response::RideWind:
+            if (GetDungeonHandler(bot) == HandleAlysrazor)
+                return FlyWithAlysrazor(botAI, tactic.point);
             return RideWind(botAI, tactic.point);
         case Response::Focus:
             return Attack(botAI->GetUnit(tactic.target));
@@ -1152,7 +1158,8 @@ bool EncounterAction::Execute(Event /*event*/)
                 DungeonHandler handler = GetDungeonHandler(bot);
                 if ((handler == HandleNefarian || handler == HandleHalfus ||
                     handler == HandleValionaTheralion || handler == HandleAscendantCouncil || handler == HandleChogall ||
-                    handler == HandleShannox || handler == HandleLordRhyolith || handler == HandleBethtilac) &&
+                    handler == HandleShannox || handler == HandleLordRhyolith || handler == HandleBethtilac ||
+                    handler == HandleAlysrazor) &&
                     bot->IsHostileTo(caster) && !bot->HasInArc(float(M_PI), caster))
                 {
                     // Turn for instant shots while preserving the kiting spline.
