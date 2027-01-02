@@ -17,6 +17,7 @@
 #include "Map.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
+#include "Spell.h"
 #include "SpellAuras.h"
 #include "WorldSession.h"
 #include <algorithm>
@@ -272,6 +273,9 @@ Creature* Steer(Creature* boss, Creature* left, Creature* right, Platform const&
     float best = 1000.0f;
     for (Creature* volcano : field.heated)
     {
+        // A volcano beyond the lava edge cannot be approached safely.
+        if (volcano->GetExactDist2d(Center) > 50.0f)
+            continue;
         float angle = Bearing(boss->GetAngle(volcano) - heading);
         float distance = boss->GetExactDist2d(volcano);
         float score = distance + 18.0f * std::abs(angle);
@@ -577,6 +581,7 @@ Tactic HandleLordRhyolith(PlayerbotAI* ai)
     }
 
     Creature* target = boss;
+    bool urgentTurn = false;
     if (!burn)
     {
         Creature* left = instance->GetCreature(LeftFoot);
@@ -596,21 +601,34 @@ Tactic HandleLordRhyolith(PlayerbotAI* ai)
         if (raid.atRange)
         {
             bool help = raid.slot % 3 == 1 || raid.ranged == 1;
-            bool nearEdge = Offset(*boss, boss->GetOrientation(), 22.0f).GetExactDist2d(Center) > 33.0f;
-            if (field.urgent && (field.meltdown < (nearEdge ? 6500 : 12000) ||
-                (help && field.fragments > 2 && field.rage < 5)))
-                target = field.urgent;
-            else if (field.spark && (field.rage >= 5 || help || (!nearEdge && raid.slot % 3 == 2)))
-                target = field.spark;
-            else if (field.urgent && help)
-                target = field.urgent;
+            float lookAhead = boss->HasAura(BurningFeet) ? 32.0f : 22.0f;
+            float projected = Offset(*boss, boss->GetOrientation(), lookAhead).GetExactDist2d(Center);
+            // Even a fully enraged Spark can wait for a safe heading.
+            // Keep the add team working, but recall the other ranged
+            // players before the turn becomes impossible at the rim.
+            urgentTurn = !help && projected > 35.0f && projected > boss->GetExactDist2d(Center);
+            if (!urgentTurn)
+            {
+                if (field.urgent && (field.meltdown < 12000 || (help && field.fragments > 2 && field.rage < 5)))
+                    target = field.urgent;
+                else if (field.spark && (field.rage >= 5 || help || raid.slot % 3 == 2))
+                    target = field.spark;
+                else if (field.urgent && help)
+                    target = field.urgent;
+            }
         }
         else if (field.urgent && !raid.ranged && !IsTank(bot) && field.meltdown < 14000)
             target = field.urgent;
     }
 
     if (bot->GetVictim() != target)
-        return Tactic::Focus(target);
+    {
+        Tactic focus = Tactic::Focus(target);
+        if (urgentTurn)
+            if (Spell* channel = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
+                focus.interruptCast = channel->GetRemainingCastTime() > 1000 && !channel->GetSpellInfo()->IsPositive();
+        return focus;
+    }
     if (Tactic move = Formation(bot, field, boss, target, raid.atRange, burn); move.response == Response::Move)
         return move;
 
