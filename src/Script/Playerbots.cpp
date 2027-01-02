@@ -540,6 +540,7 @@ void AddPlayerbotsSecureLoginScripts();
 void AddCataclysmDungeonBotScripts();
 void AddNefarianBotScripts();
 void AddHalfusBotScripts();
+void AddChogallBotScripts();
 
 void AddPlayerbotsScripts()
 {
@@ -555,6 +556,7 @@ void AddPlayerbotsScripts()
     AddCataclysmDungeonBotScripts();
     AddNefarianBotScripts();
     AddHalfusBotScripts();
+    AddChogallBotScripts();
     AddPlayerbotsCommandscripts();
     PlayerBotsGuildValidationScript();
     // WotLK raid tactic packs (TempestKeep/Icecrown/HyjalSummit bot scripts) are

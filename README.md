@@ -201,6 +201,17 @@ Keep the two tanks in your Bastion group or use `.playerbots raid t11 n dps 10` 
 
 See the [Wowhead Ascendant Council strategy guide](https://www.wowhead.com/cata/guide/raids/the-bastion-of-twilight/ascendant-council-strategy) for the encounter mechanics.
 
+### Cho'gall on normal difficulty
+
+Keep both tanks from Ascendant Council or use `.playerbots raid t11 n dps 10` or `.playerbots raid t11 n dps 25`. Clear the room including the two side packs. Use `/raid summon` near the centre, leave `stay` off and pull Cho'gall down the stairs. The strategy starts on engagement with `AiPlayerbot.ApplyInstanceStrategies` enabled.
+
+* **Tanks** swap after every Fury of Cho'gall, including in the final phase. If you are the incoming tank, taunt when the other tank gets the fresh pair of debuffs. The free tank picks up the Corrupting Adherent from either side. Bring it close for cleave, then lead it towards the entrance at about a quarter health. Kill it away from the stack before Fester Blood.
+* **Stack behind Cho'gall** to help interrupt Worshipping immediately. Interrupt Depravity, leave Blaze and dodge the landing point of Corrupting Crash. Ranged bots spread during the Adherent wave and prioritise slowing and killing the Blood of the Old God adds.
+* **Corruption** needs individual attention. Dispel Accelerated Corruption at 25. When warned of Sickness, move clear and face away from allies. At 100 corruption, direct healing no longer works.
+* **At 25% boss health** use raid haste and fight near the foot of the stairs. Interrupt Debilitating Beam, cleave down Darkened Creations and return to Cho'gall between waves.
+
+See [Wowhead's Cho'gall strategy guide](https://www.wowhead.com/cata/guide/raids/the-bastion-of-twilight/chogall-strategy) for the encounter mechanics.
+
 ## Installation
 
 Supported platforms are Ubuntu, Windows, and macOS. Other Linux distributions may work, but may not receive support.

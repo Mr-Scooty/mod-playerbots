@@ -109,6 +109,8 @@ DungeonHandler GetDungeonHandler(Player* bot)
             if (!bot->GetMap()->IsHeroic())
                 if (InstanceScript* raid = bot->GetInstanceScript())
                 {
+                    if (raid->GetBossState(3) == IN_PROGRESS)
+                        return HandleChogall;
                     if (raid->GetBossState(2) == IN_PROGRESS)
                         return HandleAscendantCouncil;
                     if (raid->GetBossState(1) == IN_PROGRESS)
@@ -441,6 +443,8 @@ public:
             return 0.0f;
         if (raid && handler == HandleAscendantCouncil && BlockCouncilAction(bot, action, tactic))
             return 0.0f;
+        if (raid && handler == HandleChogall && BlockChogallAction(bot, action, tactic))
+            return 0.0f;
         if (tactic.response == Response::PauseDamage &&
             (dynamic_cast<AttackAction*>(action) || dynamic_cast<CastSpellAction*>(action)))
             return 0.0f;
@@ -609,6 +613,22 @@ Tactic CastAvailable(PlayerbotAI* ai, Unit* target, std::initializer_list<uint32
             return { Response::Cast, {}, target->GetGUID(), id };
     }
 
+    return {};
+}
+
+Tactic LaunchIceTrap(PlayerbotAI* ai, Unit* target)
+{
+    Player* bot = ai->GetBot();
+    if (bot->getClass() != CLASS_HUNTER || !bot->HasSpell(13809) || bot->GetSpellHistory()->HasCooldown(13809) ||
+        bot->GetSpellHistory()->HasCooldown(82941) || !bot->IsWithinDistInMap(target, 38.0f))
+        return {};
+
+    if (!bot->HasAura(77769))
+        return CastAvailable(ai, bot, { 77769 }); // Trap Launcher
+
+    Position point = target->GetPosition();
+    if (ai->CanCastSpell(82941, point.GetPositionX(), point.GetPositionY(), point.GetPositionZ(), false))
+        return { Response::Cast, point, {}, 82941 }; // Launched Ice Trap
     return {};
 }
 
@@ -1054,6 +1074,16 @@ bool EncounterAction::Execute(Event /*event*/)
             AI_VALUE(LastMovement&, "last movement").clear();
             return true;
         case Response::TurnAway:
+            if (tactic.target.IsEmpty())
+            {
+                // A sick player needs an empty cone, even when the boss
+                // and the closest ally are on opposite sides.
+                if (bot->IsNonMeleeSpellCast(false))
+                    botAI->InterruptSpell();
+                bot->StopMoving();
+                bot->SetFacingTo(tactic.point.GetOrientation(), true);
+                return true;
+            }
             if (Unit* caster = botAI->GetUnit(tactic.target))
             {
                 if (bot->IsNonMeleeSpellCast(false))
@@ -1071,7 +1101,7 @@ bool EncounterAction::Execute(Event /*event*/)
             {
                 DungeonHandler handler = GetDungeonHandler(bot);
                 if ((handler == HandleNefarian || handler == HandleHalfus ||
-                    handler == HandleValionaTheralion || handler == HandleAscendantCouncil) &&
+                    handler == HandleValionaTheralion || handler == HandleAscendantCouncil || handler == HandleChogall) &&
                     bot->IsHostileTo(caster) && !bot->HasInArc(float(M_PI), caster))
                 {
                     // Turn for instant shots while preserving the kiting spline.

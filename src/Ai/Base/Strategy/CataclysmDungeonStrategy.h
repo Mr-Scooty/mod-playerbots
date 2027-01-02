@@ -84,6 +84,7 @@ Tactic StepAside(Player* bot, Creature* source, float arc, float range, std::vec
 Tactic PositionAt(Player* bot, Position const& dest, float tolerance = 1.5f);
 Tactic TakeCover(Player* bot, Position const& dest, float tolerance = 1.5f);
 Tactic CastAvailable(PlayerbotAI* ai, Unit* target, std::initializer_list<uint32> spells);
+Tactic LaunchIceTrap(PlayerbotAI* ai, Unit* target);
 Tactic HandleSwarm(PlayerbotAI* ai, uint32 nearby, Player* ally);
 Tactic HealFocusedTarget(PlayerbotAI* ai, Player* tank, bool heavyDamage);
 Tactic PartyHaste(PlayerbotAI* ai);
@@ -129,6 +130,9 @@ bool BlockValionaTheralionAction(Player* bot, Action* action, Tactic const& tact
 Tactic HandleAscendantCouncil(PlayerbotAI* ai);
 bool CheckCouncilInterrupt(PlayerbotAI* ai);
 bool BlockCouncilAction(Player* bot, Action* action, Tactic const& tactic);
+Tactic HandleChogall(PlayerbotAI* ai);
+bool CheckChogallInterrupt(PlayerbotAI* ai);
+bool BlockChogallAction(Player* bot, Action* action, Tactic const& tactic);
 Tactic HandleFourWinds(PlayerbotAI* ai);
 bool RideWind(PlayerbotAI* ai, Position const& destination);
 Tactic HandleEndTime(PlayerbotAI* ai);
@@ -209,6 +213,12 @@ struct CouncilPull
     bool winds = true;
 };
 
+struct ChogallPull
+{
+    ObjectGuid adherent;
+    std::chrono::steady_clock::time_point fester;
+};
+
 class EncounterTrigger : public Trigger
 {
 public:
@@ -221,6 +231,7 @@ public:
     HalfusPull& GetHalfusPull(Creature* boss);
     TwilightPull& GetTwilightPull() { return _twilight; }
     CouncilPull& GetCouncilPull() { return _council; }
+    ChogallPull& GetChogallPull() { return _chogall; }
     void WarnOfGroundImpact(ObjectGuid caster, Position const& dest, Milliseconds delay);
     Position const* PendingGroundImpact(ObjectGuid caster) const;
 
@@ -232,6 +243,7 @@ private:
     HalfusPull _halfus;
     TwilightPull _twilight;
     CouncilPull _council;
+    ChogallPull _chogall;
     ObjectGuid _impactCaster;
     Position _impact;
     std::chrono::steady_clock::time_point _impactTime;

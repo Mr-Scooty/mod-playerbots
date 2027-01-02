@@ -14,7 +14,6 @@
 #include "MotionMaster.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
-#include "SpellHistory.h"
 #include "TemporarySummon.h"
 #include <algorithm>
 #include <cmath>
@@ -268,22 +267,6 @@ Tactic Kite(PlayerbotAI* ai, Creature* boss, Experiments const& adds, bool gathe
     return Tactic::Hold();
 }
 
-Tactic SupportKite(PlayerbotAI* ai, Player* off)
-{
-    Player* bot = ai->GetBot();
-    if (bot->getClass() != CLASS_HUNTER || !bot->HasSpell(13809) || bot->GetSpellHistory()->HasCooldown(13809) ||
-        bot->GetSpellHistory()->HasCooldown(82941) || !bot->IsWithinDistInMap(off, 38.0f))
-        return {};
-
-    if (!bot->HasAura(77769))
-        return CastAvailable(ai, bot, { 77769 }); // Trap Launcher
-
-    Position point = off->GetPosition();
-    if (ai->CanCastSpell(82941, point.GetPositionX(), point.GetPositionY(), point.GetPositionZ(), false))
-        return { Response::Cast, point, {}, 82941 }; // Launched Ice Trap
-    return {};
-}
-
 Tactic Heal(PlayerbotAI* ai, Experiments const& adds, bool heavy)
 {
     Player* bot = ai->GetBot();
@@ -519,7 +502,7 @@ Tactic HandleMaloriak(PlayerbotAI* ai)
         point = Offset(*boss, boss->GetAngle(RaidSpot), 5.0f);
 
     if (!slime && !final && roles.off && adds.released)
-        if (Tactic slow = SupportKite(ai, roles.off); slow.response == Response::Cast)
+        if (Tactic slow = LaunchIceTrap(ai, roles.off); slow.response == Response::Cast)
             return slow;
 
     if (adds.Safe(point))

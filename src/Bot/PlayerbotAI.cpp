@@ -297,10 +297,11 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         HasStrategy("cataclysm dungeons", BOT_STATE_COMBAT) && CataclysmDungeons::CheckOmnotronTargets(this))
         SetNextCheckDelay(0);
 
-    // Shadow Nova and Harden Skin can finish during a single class action.
+    // React to short casts and Conversion before a pending class action completes.
     if (bot->GetMapId() == 671 && sPlayerbotAIConfig.applyInstanceStrategies && bot->IsInCombat() &&
         HasStrategy("cataclysm dungeons", BOT_STATE_COMBAT) &&
-        (CataclysmDungeons::CheckHalfusInterrupt(this) || CataclysmDungeons::CheckCouncilInterrupt(this)))
+        (CataclysmDungeons::CheckHalfusInterrupt(this) || CataclysmDungeons::CheckCouncilInterrupt(this) ||
+         CataclysmDungeons::CheckChogallInterrupt(this)))
         return;
 
     // A pending spell delays the next AI update until cast completion. Allow
