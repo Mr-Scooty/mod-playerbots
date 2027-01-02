@@ -168,6 +168,16 @@ Use `.playerbots raid t11 n dps 10` or choose another role and size. Clear both 
 
 See the [Wowhead Atramedes strategy guide](https://www.wowhead.com/cata/guide/raids/blackwing-descent/atramedes-strategy) for the encounter mechanics.
 
+### Halfus Wyrmbreaker on normal difficulty
+
+Use `.playerbots raid t11 n dps 10` or choose your role and a size of 10 or 25. Enable `AiPlayerbot.ApplyInstanceStrategies` and keep `stay` off. Clear the approach in the Bastion of Twilight. Use `/raid summon` inside the room, between the entrance and Halfus (near X -320, Y -665). Give the assigned bots a few seconds to move into place, then pull Halfus yourself.
+
+* **Releases** follow the weekly rotation. Bots open the cage if active and free the first two responsive adults. On three-adult weeks the third waits until one dies. You can handle a release yourself.
+* **Tanks** bring the adds to Halfus. If Slate Dragon is active, swap Halfus at six stacks of Malevolent Strikes once the other tank is clear. If you tank, perform your side of the swap and pick up the adds when relieved.
+* **Damage dealers** burn down the whelps together, then focus Storm Rider, Nether Scion, Time Warden and Slate Dragon in that order, skipping inactive dragons. Spread out for Fireballs and interrupt Shadow Nova, especially after the third Furious Roar.
+
+See the [Wowhead Halfus strategy guide](https://www.wowhead.com/cata/guide/raids/the-bastion-of-twilight/halfus-wyrmbreaker-strategy) for the encounter mechanics.
+
 ## Installation
 
 Supported platforms are Ubuntu, Windows, and macOS. Other Linux distributions may work, but may not receive support.

@@ -33,7 +33,8 @@ namespace
 uint8 Roles(Player* bot)
 {
     Group* group = bot->GetGroup();
-    if (group && (group->isLFGGroup() || (group->isRaidGroup() && (bot->GetMapId() == 754 || bot->GetMapId() == 669))))
+    if (group && (group->isLFGGroup() || (group->isRaidGroup() &&
+        (bot->GetMapId() == 754 || bot->GetMapId() == 669 || bot->GetMapId() == 671))))
         return group->GetLfgRoles(bot->GetGUID()) & (lfg::PLAYER_ROLE_TANK | lfg::PLAYER_ROLE_HEALER | lfg::PLAYER_ROLE_DAMAGE);
 
     return 0;
@@ -44,11 +45,12 @@ bool MovingToSafety(Player* bot, AiObjectContext* context, Tactic const& tactic)
     if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
         return false;
 
-    // A new danger in Blackwing Descent supersedes a previous kite.
+    // A new raid hazard supersedes a previous kite.
     // Let the current move finish if it already goes to the safe spot.
     LastMovement& last = AI_VALUE(LastMovement&, "last movement");
     return last.priority == MovementPriority::MOVEMENT_FORCED &&
-        (bot->GetMapId() != 669 || !tactic.interruptCast || last.lastMoveShort.GetExactDist2d(tactic.point) < 2.0f);
+        ((bot->GetMapId() != 669 && bot->GetMapId() != 671) || !tactic.interruptCast ||
+         last.lastMoveShort.GetExactDist2d(tactic.point) < 2.0f);
 }
 
 using DungeonHandler = Tactic (*)(PlayerbotAI*);
@@ -102,6 +104,13 @@ DungeonHandler GetDungeonHandler(Player* bot)
                         if (onyxia->HasAura(81516))
                             return HandleNefarian;
                 }
+            return nullptr;
+        case 671:
+            if (!bot->GetMap()->IsHeroic())
+                if (InstanceScript* raid = bot->GetInstanceScript())
+                    if (raid->GetBossState(0) == IN_PROGRESS ||
+                        (!bot->IsInCombat() && raid->GetBossState(0) == NOT_STARTED && bot->IsInDist2d(-320.0f, -665.0f, 65.0f)))
+                        return HandleHalfus;
             return nullptr;
         case 754:
             return bot->GetMap()->IsHeroic() ? nullptr : HandleFourWinds;
@@ -278,7 +287,7 @@ Tactic ChooseTactic(PlayerbotAI* ai)
     }
 
     Tactic tactic = handler(ai);
-    if (tactic.response != Response::None || bot->GetMapId() == 669)
+    if (tactic.response != Response::None || bot->GetMapId() == 669 || bot->GetMapId() == 671)
         return tactic;
     if (!bot->IsInCombat())
     {
@@ -410,7 +419,8 @@ public:
         std::string const name = action->getName();
         // Raid mechanics own positioning, target assignments and the
         // timing of raid haste. Let class rotations keep casting.
-        bool const raid = (bot->GetMapId() == 754 || bot->GetMapId() == 669) && tactic.response != Response::None;
+        bool const raid = (bot->GetMapId() == 754 || bot->GetMapId() == 669 || bot->GetMapId() == 671) &&
+                          tactic.response != Response::None;
         if (raid && handler == HandleOmnotron && BlockOmnotronAttack(bot, action))
             return 0.0f;
         if (raid && handler == HandleChimaeron && BlockChimaeronAction(bot, action))
@@ -418,6 +428,8 @@ public:
         if (raid && handler == HandleMaloriak && BlockMaloriakAction(action))
             return 0.0f;
         if (raid && handler == HandleNefarian && BlockNefarianAction(bot, action, tactic))
+            return 0.0f;
+        if (raid && handler == HandleHalfus && BlockHalfusAction(action, tactic))
             return 0.0f;
         if (tactic.response == Response::PauseDamage &&
             (dynamic_cast<AttackAction*>(action) || dynamic_cast<CastSpellAction*>(action)))
@@ -427,9 +439,9 @@ public:
             (dynamic_cast<AttackAction*>(action) && name != "melee")))
             return 0.0f;
 
-        // The encounter assigns tanks to golems or adds, swaps after Mangle
-        // and keeps Al'Akir and the Stormlings on separate tanks.
-        if (raid && bot->GetInstanceScript() && (bot->GetMapId() == 669 || bot->GetInstanceScript()->GetBossState(1) == IN_PROGRESS) &&
+        // Leave taunt timing to the encounter's tank assignments.
+        if (raid && bot->GetInstanceScript() && (bot->GetMapId() == 669 || bot->GetMapId() == 671 ||
+            bot->GetInstanceScript()->GetBossState(1) == IN_PROGRESS) &&
             (name == "taunt" || name == "growl" || name == "dark command" || name == "death grip" ||
              name == "righteous defense" || name == "hand of reckoning"))
             return 0.0f;
@@ -1011,19 +1023,16 @@ bool EncounterAction::Execute(Event /*event*/)
             if (GameObject* object = bot->GetGameObjectIfCanInteractWith(tactic.target))
                 if (!object->HasFlag(GAMEOBJECT_FLAGS, GO_FLAG_IN_USE | GO_FLAG_NOT_SELECTABLE | GO_FLAG_LOCKED))
                 {
-                    if (tactic.gossipOption)
+                    if (tactic.gossipOption || tactic.spellId || GetDungeonHandler(bot) == HandleHalfus)
                     {
                         bot->GetMotionMaster()->Clear();
                         bot->StopMoving();
                         AI_VALUE(LastMovement&, "last movement").clear();
-                        return UseTimeTransit(bot, object, tactic.gossipOption);
-                    }
-                    if (tactic.spellId)
-                    {
-                        bot->GetMotionMaster()->Clear();
-                        bot->StopMoving();
-                        AI_VALUE(LastMovement&, "last movement").clear();
-                        return bot->CastSpell(object, tactic.spellId) == SPELL_CAST_OK;
+                        if (tactic.gossipOption)
+                            return UseTimeTransit(bot, object, tactic.gossipOption);
+                        if (tactic.spellId)
+                            return bot->CastSpell(object, tactic.spellId) == SPELL_CAST_OK;
+                        return OpenWhelpCage(bot, object);
                     }
                     object->Use(bot);
                     return true;
@@ -1050,7 +1059,9 @@ bool EncounterAction::Execute(Event /*event*/)
                 return bot->CastSpell(tactic.point, tactic.spellId) == SPELL_CAST_OK;
             if (Unit* caster = botAI->GetUnit(tactic.target))
             {
-                if (GetDungeonHandler(bot) == HandleNefarian && bot->IsHostileTo(caster) && !bot->HasInArc(float(M_PI), caster))
+                DungeonHandler handler = GetDungeonHandler(bot);
+                if ((handler == HandleNefarian || handler == HandleHalfus) &&
+                    bot->IsHostileTo(caster) && !bot->HasInArc(float(M_PI), caster))
                 {
                     // Turn for instant shots while preserving the kiting spline.
                     if (bot->isMoving())

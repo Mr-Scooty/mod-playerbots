@@ -297,6 +297,11 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         HasStrategy("cataclysm dungeons", BOT_STATE_COMBAT) && CataclysmDungeons::CheckOmnotronTargets(this))
         SetNextCheckDelay(0);
 
+    // Shadow Nova can start and finish during a single class action.
+    if (bot->GetMapId() == 671 && sPlayerbotAIConfig.applyInstanceStrategies && bot->IsInCombat() &&
+        HasStrategy("cataclysm dungeons", BOT_STATE_COMBAT) && CataclysmDungeons::CheckHalfusInterrupt(this))
+        return;
+
     // A pending spell delays the next AI update until cast completion. Allow
     // the encounter strategy to react while there is still time to get clear.
     if (sPlayerbotAIConfig.applyInstanceStrategies && bot->IsInCombat() && bot->IsNonMeleeSpellCast(false, false, true) &&
@@ -1836,6 +1841,7 @@ void PlayerbotAI::ApplyInstanceStrategies(uint32 mapId, bool tellMaster)
             strategyName = "wotlk-hor";  // Halls of Reflection
             break;
         case 669: // Blackwing Descent
+        case 671: // The Bastion of Twilight
         case 754: // Throne of the Four Winds
             if (bot->FindMap() && !bot->GetMap()->IsHeroic())
                 strategyName = "cataclysm dungeons";

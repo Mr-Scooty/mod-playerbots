@@ -9,6 +9,7 @@
 #include "Strategy.h"
 #include <chrono>
 #include <initializer_list>
+#include <vector>
 
 class CataclysmDungeonStrategy : public Strategy
 {
@@ -119,6 +120,10 @@ Tactic HandleNefarian(PlayerbotAI* ai);
 bool MoveOnBlackwingElevator(PlayerbotAI* ai, Tactic const& tactic);
 bool UpdateBlackwingElevator(PlayerbotAI* ai);
 bool BlockNefarianAction(Player* bot, Action* action, Tactic const& tactic);
+Tactic HandleHalfus(PlayerbotAI* ai);
+bool CheckHalfusInterrupt(PlayerbotAI* ai);
+bool BlockHalfusAction(Action* action, Tactic const& tactic);
+bool OpenWhelpCage(Player* bot, GameObject* cage);
 Tactic HandleFourWinds(PlayerbotAI* ai);
 bool RideWind(PlayerbotAI* ai, Position const& destination);
 Tactic HandleEndTime(PlayerbotAI* ai);
@@ -160,6 +165,23 @@ struct NefarianPull
     std::chrono::steady_clock::time_point crackle;
 };
 
+struct HalfusPull
+{
+    using TimePoint = std::chrono::steady_clock::time_point;
+    struct Fireball
+    {
+        Position destination;
+        TimePoint impact;
+    };
+
+    ObjectGuid boss;
+    uint32 instance = 0;
+    uint8 roars = 0;
+    TimePoint lastRoar;
+    TimePoint started;
+    std::vector<Fireball> fireballs;
+};
+
 class EncounterTrigger : public Trigger
 {
 public:
@@ -169,6 +191,7 @@ public:
     ConclaveRotation& GetConclaveRotation() { return _rotation; }
     ChimaeronTransition& GetChimaeronTransition() { return _transition; }
     NefarianPull& GetNefarianPull() { return _nefarian; }
+    HalfusPull& GetHalfusPull(Creature* boss);
     void WarnOfGroundImpact(ObjectGuid caster, Position const& dest, Milliseconds delay);
     Position const* PendingGroundImpact(ObjectGuid caster) const;
 
@@ -177,6 +200,7 @@ private:
     ConclaveRotation _rotation;
     ChimaeronTransition _transition;
     NefarianPull _nefarian;
+    HalfusPull _halfus;
     ObjectGuid _impactCaster;
     Position _impact;
     std::chrono::steady_clock::time_point _impactTime;
