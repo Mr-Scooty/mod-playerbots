@@ -133,6 +133,8 @@ bool BlockCouncilAction(Player* bot, Action* action, Tactic const& tactic);
 Tactic HandleChogall(PlayerbotAI* ai);
 bool CheckChogallInterrupt(PlayerbotAI* ai);
 bool BlockChogallAction(Player* bot, Action* action, Tactic const& tactic);
+Tactic HandleShannox(PlayerbotAI* ai);
+bool BlockShannoxAction(Player* bot, Action* action, Tactic const& tactic);
 Tactic HandleFourWinds(PlayerbotAI* ai);
 bool RideWind(PlayerbotAI* ai, Position const& destination);
 Tactic HandleEndTime(PlayerbotAI* ai);
@@ -219,6 +221,21 @@ struct ChogallPull
     std::chrono::steady_clock::time_point fester;
 };
 
+struct ShannoxPull
+{
+    struct Impact
+    {
+        Hazard hazard;
+        std::chrono::steady_clock::time_point expires;
+    };
+
+    ObjectGuid boss;
+    uint32 instance = 0;
+    Position center;
+    float axis = 0.0f;
+    std::vector<Impact> impacts;
+};
+
 class EncounterTrigger : public Trigger
 {
 public:
@@ -232,6 +249,7 @@ public:
     TwilightPull& GetTwilightPull() { return _twilight; }
     CouncilPull& GetCouncilPull() { return _council; }
     ChogallPull& GetChogallPull() { return _chogall; }
+    ShannoxPull& GetShannoxPull() { return _shannox; }
     void WarnOfGroundImpact(ObjectGuid caster, Position const& dest, Milliseconds delay);
     Position const* PendingGroundImpact(ObjectGuid caster) const;
 
@@ -244,6 +262,7 @@ private:
     TwilightPull _twilight;
     CouncilPull _council;
     ChogallPull _chogall;
+    ShannoxPull _shannox;
     ObjectGuid _impactCaster;
     Position _impact;
     std::chrono::steady_clock::time_point _impactTime;

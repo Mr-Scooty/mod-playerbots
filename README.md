@@ -212,6 +212,17 @@ Keep both tanks from Ascendant Council or use `.playerbots raid t11 n dps 10` or
 
 See [Wowhead's Cho'gall strategy guide](https://www.wowhead.com/cata/guide/raids/the-bastion-of-twilight/chogall-strategy) for the encounter mechanics.
 
+### Shannox on normal difficulty
+
+Use `.playerbots raid t12 n dps 10` or `.playerbots raid t12 n dps 25`, substituting your preferred role. Enable `AiPlayerbot.ApplyInstanceStrategies`, keep `stay` off and use `/raid summon` in a wide clearing on Shannox's patrol. Pull near the middle of the clearing. Give the two tanks time to establish threat before doing damage.
+
+* **Main tank** faces Shannox away from the group. **Off-tank** takes Riplimb to the opposite side. Neither can be taunted. Keep the hounds within 60 yards of Shannox.
+* **Kill Rageface first.** Break Face Rage with a single large hit. Free trapped players and leave imprisoned dogs alone.
+* **On Hurl Spear**, move clear of the landing point and the lines of fire. Lead Riplimb into a fresh Crystal Prison Trap when possible. Slow him on the return trip to give both tanks time to drop Jagged Tear.
+* **After Rageface dies**, melee work on Shannox and ranged work on Riplimb. Balance damage so Riplimb survives until Shannox reaches about 35%. Finish Riplimb before pushing Shannox below 30%, then use raid haste and defensive cooldowns.
+
+See [Wowhead's Shannox strategy guide](https://www.wowhead.com/cata/guide/raids/firelands/shannox-strategy-overview) for the encounter mechanics.
+
 ## Installation
 
 Supported platforms are Ubuntu, Windows, and macOS. Other Linux distributions may work, but may not receive support.

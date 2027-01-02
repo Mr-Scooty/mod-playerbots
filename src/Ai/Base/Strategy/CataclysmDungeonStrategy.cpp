@@ -34,7 +34,7 @@ uint8 Roles(Player* bot)
 {
     Group* group = bot->GetGroup();
     if (group && (group->isLFGGroup() || (group->isRaidGroup() &&
-        (bot->GetMapId() == 754 || bot->GetMapId() == 669 || bot->GetMapId() == 671))))
+        (bot->GetMapId() == 754 || bot->GetMapId() == 669 || bot->GetMapId() == 671 || bot->GetMapId() == 720))))
         return group->GetLfgRoles(bot->GetGUID()) & (lfg::PLAYER_ROLE_TANK | lfg::PLAYER_ROLE_HEALER | lfg::PLAYER_ROLE_DAMAGE);
 
     return 0;
@@ -49,7 +49,7 @@ bool MovingToSafety(Player* bot, AiObjectContext* context, Tactic const& tactic)
     // Let the current move finish if it already goes to the safe spot.
     LastMovement& last = AI_VALUE(LastMovement&, "last movement");
     return last.priority == MovementPriority::MOVEMENT_FORCED &&
-        ((bot->GetMapId() != 669 && bot->GetMapId() != 671) || !tactic.interruptCast ||
+        ((bot->GetMapId() != 669 && bot->GetMapId() != 671 && bot->GetMapId() != 720) || !tactic.interruptCast ||
          last.lastMoveShort.GetExactDist2d(tactic.point) < 2.0f);
 }
 
@@ -119,6 +119,12 @@ DungeonHandler GetDungeonHandler(Player* bot)
                         (!bot->IsInCombat() && raid->GetBossState(0) == NOT_STARTED && bot->IsInDist2d(-320.0f, -665.0f, 65.0f)))
                         return HandleHalfus;
                 }
+            return nullptr;
+        case 720:
+            if (!bot->GetMap()->IsHeroic())
+                if (InstanceScript* raid = bot->GetInstanceScript())
+                    if (raid->GetBossState(2) == IN_PROGRESS)
+                        return HandleShannox;
             return nullptr;
         case 754:
             return bot->GetMap()->IsHeroic() ? nullptr : HandleFourWinds;
@@ -295,7 +301,7 @@ Tactic ChooseTactic(PlayerbotAI* ai)
     }
 
     Tactic tactic = handler(ai);
-    if (tactic.response != Response::None || bot->GetMapId() == 669 || bot->GetMapId() == 671)
+    if (tactic.response != Response::None || bot->GetMapId() == 669 || bot->GetMapId() == 671 || bot->GetMapId() == 720)
         return tactic;
     if (!bot->IsInCombat())
     {
@@ -427,7 +433,7 @@ public:
         std::string const name = action->getName();
         // Raid mechanics own positioning, target assignments and the
         // timing of raid haste. Let class rotations keep casting.
-        bool const raid = (bot->GetMapId() == 754 || bot->GetMapId() == 669 || bot->GetMapId() == 671) &&
+        bool const raid = (bot->GetMapId() == 754 || bot->GetMapId() == 669 || bot->GetMapId() == 671 || bot->GetMapId() == 720) &&
                           tactic.response != Response::None;
         if (raid && handler == HandleOmnotron && BlockOmnotronAttack(bot, action))
             return 0.0f;
@@ -445,6 +451,8 @@ public:
             return 0.0f;
         if (raid && handler == HandleChogall && BlockChogallAction(bot, action, tactic))
             return 0.0f;
+        if (raid && handler == HandleShannox && BlockShannoxAction(bot, action, tactic))
+            return 0.0f;
         if (tactic.response == Response::PauseDamage &&
             (dynamic_cast<AttackAction*>(action) || dynamic_cast<CastSpellAction*>(action)))
             return 0.0f;
@@ -454,7 +462,7 @@ public:
             return 0.0f;
 
         // Leave taunt timing to the encounter's tank assignments.
-        if (raid && bot->GetInstanceScript() && (bot->GetMapId() == 669 || bot->GetMapId() == 671 ||
+        if (raid && bot->GetInstanceScript() && (bot->GetMapId() == 669 || bot->GetMapId() == 671 || bot->GetMapId() == 720 ||
             bot->GetInstanceScript()->GetBossState(1) == IN_PROGRESS) &&
             (name == "taunt" || name == "growl" || name == "dark command" || name == "death grip" ||
              name == "righteous defense" || name == "hand of reckoning"))
@@ -1101,7 +1109,8 @@ bool EncounterAction::Execute(Event /*event*/)
             {
                 DungeonHandler handler = GetDungeonHandler(bot);
                 if ((handler == HandleNefarian || handler == HandleHalfus ||
-                    handler == HandleValionaTheralion || handler == HandleAscendantCouncil || handler == HandleChogall) &&
+                    handler == HandleValionaTheralion || handler == HandleAscendantCouncil || handler == HandleChogall ||
+                    handler == HandleShannox) &&
                     bot->IsHostileTo(caster) && !bot->HasInArc(float(M_PI), caster))
                 {
                     // Turn for instant shots while preserving the kiting spline.

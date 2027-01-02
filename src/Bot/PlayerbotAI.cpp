@@ -1844,6 +1844,7 @@ void PlayerbotAI::ApplyInstanceStrategies(uint32 mapId, bool tellMaster)
             break;
         case 669: // Blackwing Descent
         case 671: // The Bastion of Twilight
+        case 720: // Firelands
         case 754: // Throne of the Four Winds
             if (bot->FindMap() && !bot->GetMap()->IsHeroic())
                 strategyName = "cataclysm dungeons";
