@@ -123,8 +123,12 @@ DungeonHandler GetDungeonHandler(Player* bot)
         case 720:
             if (!bot->GetMap()->IsHeroic())
                 if (InstanceScript* raid = bot->GetInstanceScript())
+                {
+                    if (raid->GetBossState(1) == IN_PROGRESS)
+                        return HandleLordRhyolith;
                     if (raid->GetBossState(2) == IN_PROGRESS)
                         return HandleShannox;
+                }
             return nullptr;
         case 754:
             return bot->GetMap()->IsHeroic() ? nullptr : HandleFourWinds;
@@ -452,6 +456,8 @@ public:
         if (raid && handler == HandleChogall && BlockChogallAction(bot, action, tactic))
             return 0.0f;
         if (raid && handler == HandleShannox && BlockShannoxAction(bot, action, tactic))
+            return 0.0f;
+        if (raid && handler == HandleLordRhyolith && BlockRhyolithAction(bot, action, tactic))
             return 0.0f;
         if (tactic.response == Response::PauseDamage &&
             (dynamic_cast<AttackAction*>(action) || dynamic_cast<CastSpellAction*>(action)))
@@ -1110,7 +1116,7 @@ bool EncounterAction::Execute(Event /*event*/)
                 DungeonHandler handler = GetDungeonHandler(bot);
                 if ((handler == HandleNefarian || handler == HandleHalfus ||
                     handler == HandleValionaTheralion || handler == HandleAscendantCouncil || handler == HandleChogall ||
-                    handler == HandleShannox) &&
+                    handler == HandleShannox || handler == HandleLordRhyolith) &&
                     bot->IsHostileTo(caster) && !bot->HasInArc(float(M_PI), caster))
                 {
                     // Turn for instant shots while preserving the kiting spline.
