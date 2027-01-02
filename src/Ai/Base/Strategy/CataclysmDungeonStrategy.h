@@ -126,6 +126,9 @@ bool BlockHalfusAction(Action* action, Tactic const& tactic);
 bool OpenWhelpCage(Player* bot, GameObject* cage);
 Tactic HandleValionaTheralion(PlayerbotAI* ai);
 bool BlockValionaTheralionAction(Player* bot, Action* action, Tactic const& tactic);
+Tactic HandleAscendantCouncil(PlayerbotAI* ai);
+bool CheckCouncilInterrupt(PlayerbotAI* ai);
+bool BlockCouncilAction(Player* bot, Action* action, Tactic const& tactic);
 Tactic HandleFourWinds(PlayerbotAI* ai);
 bool RideWind(PlayerbotAI* ai, Position const& destination);
 Tactic HandleEndTime(PlayerbotAI* ai);
@@ -193,6 +196,19 @@ struct TwilightPull
     std::chrono::steady_clock::time_point impact;
 };
 
+struct CouncilPull
+{
+    using TimePoint = std::chrono::steady_clock::time_point;
+    ObjectGuid boss;
+    uint32 instance = 0;
+    TimePoint started;
+    TimePoint glaciate;
+    TimePoint ultimate;
+    uint8 step = 0;
+    bool eruption = false;
+    bool winds = true;
+};
+
 class EncounterTrigger : public Trigger
 {
 public:
@@ -204,6 +220,7 @@ public:
     NefarianPull& GetNefarianPull() { return _nefarian; }
     HalfusPull& GetHalfusPull(Creature* boss);
     TwilightPull& GetTwilightPull() { return _twilight; }
+    CouncilPull& GetCouncilPull() { return _council; }
     void WarnOfGroundImpact(ObjectGuid caster, Position const& dest, Milliseconds delay);
     Position const* PendingGroundImpact(ObjectGuid caster) const;
 
@@ -214,6 +231,7 @@ private:
     NefarianPull _nefarian;
     HalfusPull _halfus;
     TwilightPull _twilight;
+    CouncilPull _council;
     ObjectGuid _impactCaster;
     Position _impact;
     std::chrono::steady_clock::time_point _impactTime;

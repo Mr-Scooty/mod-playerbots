@@ -109,6 +109,8 @@ DungeonHandler GetDungeonHandler(Player* bot)
             if (!bot->GetMap()->IsHeroic())
                 if (InstanceScript* raid = bot->GetInstanceScript())
                 {
+                    if (raid->GetBossState(2) == IN_PROGRESS)
+                        return HandleAscendantCouncil;
                     if (raid->GetBossState(1) == IN_PROGRESS)
                         return HandleValionaTheralion;
                     if (raid->GetBossState(0) == IN_PROGRESS ||
@@ -436,6 +438,8 @@ public:
         if (raid && handler == HandleHalfus && BlockHalfusAction(action, tactic))
             return 0.0f;
         if (raid && handler == HandleValionaTheralion && BlockValionaTheralionAction(bot, action, tactic))
+            return 0.0f;
+        if (raid && handler == HandleAscendantCouncil && BlockCouncilAction(bot, action, tactic))
             return 0.0f;
         if (tactic.response == Response::PauseDamage &&
             (dynamic_cast<AttackAction*>(action) || dynamic_cast<CastSpellAction*>(action)))
@@ -1066,7 +1070,8 @@ bool EncounterAction::Execute(Event /*event*/)
             if (Unit* caster = botAI->GetUnit(tactic.target))
             {
                 DungeonHandler handler = GetDungeonHandler(bot);
-                if ((handler == HandleNefarian || handler == HandleHalfus || handler == HandleValionaTheralion) &&
+                if ((handler == HandleNefarian || handler == HandleHalfus ||
+                    handler == HandleValionaTheralion || handler == HandleAscendantCouncil) &&
                     bot->IsHostileTo(caster) && !bot->HasInArc(float(M_PI), caster))
                 {
                     // Turn for instant shots while preserving the kiting spline.

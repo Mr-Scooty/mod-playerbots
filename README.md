@@ -189,6 +189,18 @@ Use your existing Halfus group or create a raid with `.playerbots raid t11 n dps
 
 See the [Wowhead Valiona and Theralion strategy guide](https://www.wowhead.com/cata/guide/raids/the-bastion-of-twilight/valiona-theralion-strategy) for the encounter mechanics.
 
+### Ascendant Council on normal difficulty
+
+Keep the two tanks in your Bastion group or use `.playerbots raid t11 n dps 10` or `.playerbots raid t11 n dps 25`. Clear the approach, use `/raid summon` near the centre of the room and pull either Ignacious or Feludius. Keep `stay` off and `AiPlayerbot.ApplyInstanceStrategies` enabled.
+
+* **Tanks** split each pair. The main tank takes Ignacious, Terrastra and the Monstrosity. The second tank takes Feludius and Arion. Keep both bosses close for cleave and face Ignacious away from the group.
+* **Fire and water** require a quick switch to Ignacious to break Aegis of Flame before interrupting Rising Flames. Interrupt Hydro Lance, run through fire to clear Waterlogged and get away from Feludius for Glaciate. If you tank Feludius, pull him away from the group beforehand and run back as he begins casting.
+* **Air and earth** require Swirling Winds from a cyclone for Quake, then Grounded from a gravity well for Thundershock. Wait for each hit before switching. Take Lightning Rod away from allies, dodge Eruption and interrupt Harden Skin and Lightning Blast.
+* **Both pairs** transition as soon as one boss reaches 25%. Keep their health close together to minimise the Monstrosity's health.
+* **Elementium Monstrosity** is the burn phase. Use raid haste, kite around the perimeter, avoid Liquid Ice and Lava Seeds, and prioritise healing Gravity Crush targets.
+
+See the [Wowhead Ascendant Council strategy guide](https://www.wowhead.com/cata/guide/raids/the-bastion-of-twilight/ascendant-council-strategy) for the encounter mechanics.
+
 ## Installation
 
 Supported platforms are Ubuntu, Windows, and macOS. Other Linux distributions may work, but may not receive support.
