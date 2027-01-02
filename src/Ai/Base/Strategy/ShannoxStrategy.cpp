@@ -15,6 +15,7 @@
 #include "InstanceScript.h"
 #include "LFG.h"
 #include "Map.h"
+#include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "Pet.h"
 #include "Player.h"
@@ -43,6 +44,7 @@ enum ShannoxData : uint32
     Prison         = 53819,
     Imprisoned     = 99837,
     Wary           = 100167,
+    Leap           = 99945,
     FaceRage       = 99947,
     Vulnerable     = 100129,
     JaggedTear     = 99937,
@@ -493,8 +495,12 @@ Tactic BreakFaceRage(PlayerbotAI* ai, Creature* rage)
     // direct hits during the guaranteed-crit window over dots/channels.
     switch (ai->GetBot()->getClass())
     {
-        case CLASS_MAGE:         return CastAvailable(ai, rage, { 30451, 133, 116 });
-        case CLASS_HUNTER:       return CastAvailable(ai, rage, { 53209, 19434, 3044 });
+        case CLASS_MAGE:
+            if (ai->GetBot()->HasAura(48108)) // Hot Streak
+                if (Tactic pyro = CastAvailable(ai, rage, { 92315 }); pyro.response == Response::Cast)
+                    return pyro;
+            return CastAvailable(ai, rage, { 30451, 133, 116 });
+        case CLASS_HUNTER:       return CastAvailable(ai, rage, { 19434, 53209, 3044 });
         case CLASS_WARLOCK:      return CastAvailable(ai, rage, { 50796, 29722, 686 });
         case CLASS_PRIEST:       return CastAvailable(ai, rage, { 8092, 32379 });
         case CLASS_SHAMAN:       return CastAvailable(ai, rage, { 51505, 403, 60103 });
@@ -517,6 +523,11 @@ Tactic Formation(Player* bot, Raid const& raid, Field const& field, ShannoxPull 
         float angle = pull.axis + float(M_PI_2) * (healer ? 1.0f : -1.0f);
         float spread = ((raid.slot + 0.5f) / count - 0.5f) * 1.3f;
         Position spot = Offset(pull.center, angle + spread, healer ? 8.0f : (raid.slot % 2 ? 16.0f : 10.0f));
+        // Keep the ranged line in reach of the main tank's Hand of
+        // Protection while Rageface is alive, even during a spear kite.
+        if (target && target->GetEntry() == 53695 && raid.main && raid.main->getClass() == CLASS_PALADIN &&
+            raid.main->GetExactDist2d(spot) > 29.0f)
+            spot = Offset(*raid.main, raid.main->GetAngle(spot), 27.0f);
         if (target && target->GetExactDist2d(spot) > 28.0f)
             spot = Offset(*target, target->GetAngle(spot), 26.0f);
         if (healer && raid.main && raid.main->GetExactDist2d(spot) > 37.0f)
@@ -614,6 +625,16 @@ Tactic HandleShannox(PlayerbotAI* ai)
                 (field.mauling && aimed && aimed->IsCreature() && aimed != rage && !IsTank(bot) && !IsHealer(bot)))
                 return Pause();
 
+    // Allow time for a direct hit. Cover a continuing maul with
+    // physical immunity before the ramp becomes lethal. Never take a
+    // tank off the threat table or spend a second paladin's cooldown.
+    if (bot->getClass() == CLASS_PALADIN && raid.pinned && raid.pinned != raid.main && raid.pinned != raid.off &&
+        !raid.pinned->HasAura(25771) && !raid.pinned->HasAura(1022))
+        if (Aura* maul = EncounterAura(raid.pinned, FaceRage);
+            maul && (maul->GetMaxDuration() - maul->GetDuration() >= 1500 || raid.pinned->HealthBelowPct(50)))
+            if (Tactic protect = CastAvailable(ai, raid.pinned, { 1022 }); protect.response == Response::Cast)
+                return protect;
+
     bool burn = !rip && !rage;
     if (burn)
         if (Tactic haste = PartyHaste(ai); haste.response == Response::Cast)
@@ -650,7 +671,8 @@ Tactic HandleShannox(PlayerbotAI* ai)
         if (threat.GetThreat(bot) >= 0.85f * threat.GetThreat(tank))
             return Pause();
     }
-    if (field.mauling && target == rage)
+    // Start winding up during the leap so the hit lands after the pin.
+    if (target == rage && (field.mauling || rage->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE))
         if (Tactic hit = BreakFaceRage(ai, rage); hit.response == Response::Cast)
             return hit;
     if (bot->GetVictim() != target)
@@ -664,6 +686,17 @@ Tactic HandleShannox(PlayerbotAI* ai)
 
     if (Tactic move = Formation(bot, raid, field, pull, boss, target); move.response == Response::Move)
         return move;
+    // Keep the attack power and focus for an Aimed Shot in reserve.
+    if (target == rage && bot->getClass() == CLASS_HUNTER && !field.mauling)
+    {
+        if (!bot->HasAura(13165))
+            if (Tactic hawk = CastAvailable(ai, bot, { 13165 }); hawk.response == Response::Cast)
+                return hawk;
+        if (bot->GetPower(POWER_FOCUS) < 60)
+            if (Tactic steady = CastAvailable(ai, target, { 56641, 77767 }); steady.response == Response::Cast)
+                return steady;
+    }
+
     // Stack Arcane Blast on Rageface before the 45k break check. At
     // low mana, leave recovery and the normal rotation to the class AI.
     if (target == rage && bot->GetMap()->Is25ManRaid() && bot->getClass() == CLASS_MAGE &&
@@ -685,7 +718,7 @@ public:
 
     void OnSpellCast(Spell* spell, WorldObject* caster, SpellInfo const* info, bool /*skipCheck*/) override
     {
-        bool maul = info->Id == FaceRage && caster->GetEntry() == 53695;
+        bool maul = (info->Id == Leap || info->Id == FaceRage) && caster->GetEntry() == 53695;
         if (!maul && ((info->Id != Eruption && info->Id != ThrowCrystal && info->Id != ThrowFire) ||
             caster->GetEntry() != 53691 || !spell->m_targets.HasDst()))
             return;
